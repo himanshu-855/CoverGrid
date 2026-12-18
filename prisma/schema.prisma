@@ -1,0 +1,194 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum ProcessType {
+  CS
+  ACC
+  RETENTION
+  NDR
+  OTHER
+}
+
+enum CalendarType {
+  ALL_365
+  EXCEPT_HOLIDAYS
+  EXCEPT_SUN_AND_HOLIDAYS
+}
+
+enum AssignmentRole {
+  PRIMARY
+  BACKUP
+}
+
+enum LeaveType {
+  PLANNED
+  COMP_OFF
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum RosterStatus {
+  DRAFT
+  PUBLISHED
+}
+
+enum RosterEntryStatus {
+  WORK
+  WEEKLY_OFF
+  HOLIDAY
+  LEAVE
+  COMP_OFF
+}
+
+enum EntrySource {
+  AUTO
+  MANUAL
+}
+
+model Pod {
+  id        String     @id @default(cuid())
+  name      String     @unique
+  leadId    String?    @unique
+  lead      Employee?  @relation("PodLead", fields: [leadId], references: [id], onDelete: Restrict)
+  employees Employee[] @relation("PodMembers")
+  brands    Brand[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+}
+
+model Employee {
+  id                     String        @id @default(cuid())
+  name                   String
+  email                  String?
+  podId                  String
+  pod                    Pod           @relation("PodMembers", fields: [podId], references: [id], onDelete: Restrict)
+  leadingPod             Pod?          @relation("PodLead")
+  isPodLead              Boolean       @default(false)
+  preferredOffDays       Int[]
+  maxConsecutiveWorkDays Int           @default(6)
+  active                 Boolean       @default(true)
+  assignments            Assignment[]
+  leaves                 Leave[]
+  rosterEntries          RosterEntry[]
+  createdAt              DateTime      @default(now())
+  updatedAt              DateTime      @updatedAt
+
+  @@index([podId])
+}
+
+model Brand {
+  id        String    @id @default(cuid())
+  name      String    @unique
+  podId     String
+  pod       Pod       @relation(fields: [podId], references: [id], onDelete: Restrict)
+  active    Boolean   @default(true)
+  processes Process[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([podId])
+}
+
+model Process {
+  id           String       @id @default(cuid())
+  brandId      String
+  brand        Brand        @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  type         ProcessType
+  name         String?
+  calendarType CalendarType
+  minCoverage  Int          @default(1)
+  dayOverrides Json         @default("[]")
+  assignments  Assignment[]
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@unique([brandId, type, name])
+  @@index([brandId])
+}
+
+model Assignment {
+  id         String         @id @default(cuid())
+  employeeId String
+  employee   Employee       @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  processId  String
+  process    Process        @relation(fields: [processId], references: [id], onDelete: Restrict)
+  role       AssignmentRole
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+
+  @@unique([employeeId, processId])
+  @@index([processId])
+}
+
+model Holiday {
+  id        String   @id @default(cuid())
+  date      DateTime @unique @db.Date
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Leave {
+  id         String      @id @default(cuid())
+  employeeId String
+  employee   Employee    @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  date       DateTime    @db.Date
+  type       LeaveType
+  status     LeaveStatus @default(APPROVED)
+  note       String?
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  @@unique([employeeId, date])
+  @@index([date])
+}
+
+model Roster {
+  id          String        @id @default(cuid())
+  month       String        @unique
+  status      RosterStatus  @default(DRAFT)
+  publishedAt DateTime?
+  entries     RosterEntry[]
+  changeLogs  ChangeLog[]
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+}
+
+model RosterEntry {
+  id         String            @id @default(cuid())
+  rosterId   String
+  roster     Roster            @relation(fields: [rosterId], references: [id], onDelete: Cascade)
+  employeeId String
+  employee   Employee          @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  date       DateTime          @db.Date
+  status     RosterEntryStatus
+  locked     Boolean           @default(false)
+  source     EntrySource       @default(AUTO)
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+
+  @@unique([rosterId, employeeId, date])
+  @@index([rosterId, date])
+  @@index([employeeId])
+}
+
+model ChangeLog {
+  id        String   @id @default(cuid())
+  rosterId  String?
+  roster    Roster?  @relation(fields: [rosterId], references: [id], onDelete: SetNull)
+  action    String
+  details   Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
