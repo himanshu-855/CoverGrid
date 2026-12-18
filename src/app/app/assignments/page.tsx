@@ -1,7 +1,11 @@
-export default function AssignmentsPage() {
-  return (
-    <div>
-      <h1 className="text-2xl font-semibold tracking-tight">Assignments</h1>
-    </div>
-  );
+import { connection } from "next/server";
+import { getAssignmentsMatrixData } from "@/lib/queries";
+import { AssignmentsClient } from "./assignments-client";
+
+export const instant = false;
+
+export default async function AssignmentsPage() {
+  await connection();
+  const data = await getAssignmentsMatrixData();
+  return <AssignmentsClient {...data} />;
 }

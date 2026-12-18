@@ -1,7 +1,11 @@
-export default function PodsPage() {
-  return (
-    <div>
-      <h1 className="text-2xl font-semibold tracking-tight">Pods</h1>
-    </div>
-  );
+import { connection } from "next/server";
+import { getPodsWithStats } from "@/lib/queries";
+import { PodsClient } from "./pods-client";
+
+export const instant = false;
+
+export default async function PodsPage() {
+  await connection();
+  const pods = await getPodsWithStats();
+  return <PodsClient pods={pods} />;
 }

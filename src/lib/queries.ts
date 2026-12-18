@@ -1,0 +1,242 @@
+import { prisma } from "@/lib/prisma";
+import { toDateStr } from "@/lib/dates";
+import type { DayOverrideInput } from "@/lib/schemas";
+
+export async function getPodsWithStats() {
+  const pods = await prisma.pod.findMany({
+    orderBy: { name: "asc" },
+    include: {
+      lead: { select: { id: true, name: true } },
+      employees: {
+        orderBy: { name: "asc" },
+        select: { id: true, name: true, active: true },
+      },
+      _count: {
+        select: { employees: true, brands: true },
+      },
+    },
+  });
+
+  return pods.map((pod) => ({
+    id: pod.id,
+    name: pod.name,
+    leadId: pod.leadId,
+    leadName: pod.lead?.name ?? null,
+    employeeCount: pod._count.employees,
+    brandCount: pod._count.brands,
+    employees: pod.employees,
+  }));
+}
+
+export async function getEmployeesWithDetails() {
+  const [pods, employees] = await Promise.all([
+    prisma.pod.findMany({
+      orderBy: { name: "asc" },
+      select: { id: true, name: true },
+    }),
+    prisma.employee.findMany({
+      orderBy: [{ pod: { name: "asc" } }, { name: "asc" }],
+      include: {
+        pod: { select: { id: true, name: true } },
+        assignments: {
+          include: {
+            process: {
+              include: {
+                brand: { select: { id: true, name: true } },
+              },
+            },
+          },
+        },
+        _count: {
+          select: { leaves: true },
+        },
+      },
+    }),
+  ]);
+
+  return {
+    pods,
+    employees: employees.map((emp) => ({
+      id: emp.id,
+      name: emp.name,
+      email: emp.email,
+      podId: emp.podId,
+      podName: emp.pod.name,
+      isPodLead: emp.isPodLead,
+      preferredOffDays: emp.preferredOffDays,
+      maxConsecutiveWorkDays: emp.maxConsecutiveWorkDays,
+      active: emp.active,
+      assignmentCount: emp.assignments.length,
+      leaveCount: emp._count.leaves,
+      assignedProcesses: emp.assignments.map((a) => ({
+        processId: a.processId,
+        brandName: a.process.brand.name,
+        processType: a.process.type,
+        processName: a.process.name,
+        role: a.role,
+      })),
+    })),
+  };
+}
+
+export async function getBrandsAndProcessesByPod() {
+  const pods = await prisma.pod.findMany({
+    orderBy: { name: "asc" },
+    include: {
+      brands: {
+        orderBy: { name: "asc" },
+        include: {
+          processes: {
+            orderBy: [{ type: "asc" }, { name: "asc" }],
+            include: {
+              assignments: {
+                include: {
+                  employee: { select: { id: true, name: true } },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  return pods.map((pod) => ({
+    id: pod.id,
+    name: pod.name,
+    brands: pod.brands.map((brand) => {
+      const distinctEmployees = new Set(
+        brand.processes.flatMap((p) => p.assignments.map((a) => a.employeeId))
+      );
+      return {
+        id: brand.id,
+        name: brand.name,
+        podId: brand.podId,
+        active: brand.active,
+        distinctEmployeeCount: distinctEmployees.size,
+        processes: brand.processes.map((proc) => ({
+          id: proc.id,
+          brandId: proc.brandId,
+          type: proc.type,
+          name: proc.name,
+          calendarType: proc.calendarType,
+          minCoverage: proc.minCoverage,
+          dayOverrides: (Array.isArray(proc.dayOverrides)
+            ? proc.dayOverrides
+            : []) as DayOverrideInput[],
+          assignmentCount: proc.assignments.length,
+          assignees: proc.assignments.map((a) => ({
+            employeeId: a.employeeId,
+            employeeName: a.employee.name,
+            role: a.role,
+          })),
+        })),
+      };
+    }),
+  }));
+}
+
+export async function getAssignmentsMatrixData() {
+  const [pods, employees, brands] = await Promise.all([
+    prisma.pod.findMany({
+      orderBy: { name: "asc" },
+      select: { id: true, name: true },
+    }),
+    prisma.employee.findMany({
+      where: { active: true },
+      orderBy: [{ pod: { name: "asc" } }, { name: "asc" }],
+      select: {
+        id: true,
+        name: true,
+        podId: true,
+        pod: { select: { name: true } },
+      },
+    }),
+    prisma.brand.findMany({
+      where: { active: true },
+      orderBy: { name: "asc" },
+      include: {
+        processes: {
+          orderBy: [{ type: "asc" }, { name: "asc" }],
+          include: {
+            assignments: {
+              select: {
+                employeeId: true,
+                role: true,
+              },
+            },
+          },
+        },
+      },
+    }),
+  ]);
+
+  return {
+    pods,
+    employees: employees.map((e) => ({
+      id: e.id,
+      name: e.name,
+      podId: e.podId,
+      podName: e.pod.name,
+    })),
+    brands: brands.map((b) => ({
+      id: b.id,
+      name: b.name,
+      podId: b.podId,
+      processes: b.processes.map((p) => ({
+        id: p.id,
+        brandId: p.brandId,
+        type: p.type,
+        name: p.name,
+        minCoverage: p.minCoverage,
+        assignments: p.assignments,
+      })),
+    })),
+  };
+}
+
+export async function getHolidaysList() {
+  const holidays = await prisma.holiday.findMany({
+    orderBy: { date: "asc" },
+  });
+  return holidays.map((h) => ({
+    id: h.id,
+    date: toDateStr(h.date),
+    name: h.name,
+  }));
+}
+
+export async function getLeavesData() {
+  const [employees, leaves] = await Promise.all([
+    prisma.employee.findMany({
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, pod: { select: { name: true } } },
+    }),
+    prisma.leave.findMany({
+      orderBy: [{ date: "desc" }, { employee: { name: "asc" } }],
+      include: {
+        employee: {
+          select: { id: true, name: true, pod: { select: { name: true } } },
+        },
+      },
+    }),
+  ]);
+
+  return {
+    employees: employees.map((e) => ({
+      id: e.id,
+      name: e.name,
+      podName: e.pod.name,
+    })),
+    leaves: leaves.map((l) => ({
+      id: l.id,
+      employeeId: l.employeeId,
+      employeeName: l.employee.name,
+      podName: l.employee.pod.name,
+      date: toDateStr(l.date),
+      type: l.type,
+      status: l.status,
+      note: l.note,
+    })),
+  };
+}
