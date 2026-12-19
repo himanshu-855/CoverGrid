@@ -5,6 +5,10 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { Conflict, ConflictSummary } from "@/lib/engine";
+import {
+  explainConflict,
+  type ExplainConflictContext,
+} from "@/lib/explain-conflict";
 import type { HighlightTarget } from "./roster-grid";
 
 interface ProcessMeta {
@@ -18,6 +22,7 @@ export function ConflictsPanel({
   conflicts,
   summary,
   processMetaById,
+  explainContext,
   onSelectTarget,
   onOpenSuggestions,
   onClose,
@@ -25,6 +30,7 @@ export function ConflictsPanel({
   conflicts: Conflict[];
   summary: ConflictSummary;
   processMetaById: Map<string, ProcessMeta>;
+  explainContext: ExplainConflictContext;
   onSelectTarget: (target: HighlightTarget) => void;
   onOpenSuggestions: (conflict: Conflict) => void;
   onClose: () => void;
@@ -134,7 +140,11 @@ export function ConflictsPanel({
                                     date: d,
                                   })
                                 }
-                                title={c?.message}
+                                title={
+                                  c
+                                    ? explainConflict(c, explainContext)
+                                    : undefined
+                                }
                                 className="rounded border bg-red-50 px-1.5 py-0.5 font-mono text-[11px] text-red-700 hover:bg-red-100"
                               >
                                 {d}
@@ -184,7 +194,9 @@ export function ConflictsPanel({
                     className="block w-full text-left hover:underline"
                   >
                     <div className="font-medium text-red-700">{c.date}</div>
-                    <div className="text-muted-foreground">{c.message}</div>
+                    <div className="text-muted-foreground">
+                      {explainConflict(c, explainContext)}
+                    </div>
                   </button>
                   <Button
                     type="button"
@@ -225,7 +237,9 @@ export function ConflictsPanel({
                         {c.date}
                       </span>
                     </div>
-                    <div className="text-muted-foreground">{c.message}</div>
+                    <div className="text-muted-foreground">
+                      {explainConflict(c, explainContext)}
+                    </div>
                   </button>
                   <Button
                     type="button"
@@ -268,7 +282,9 @@ export function ConflictsPanel({
                       {c.date}
                     </span>
                   </div>
-                  <div className="text-muted-foreground">{c.message}</div>
+                  <div className="text-muted-foreground">
+                    {explainConflict(c, explainContext)}
+                  </div>
                 </button>
               ))
             )}

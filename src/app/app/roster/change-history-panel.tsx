@@ -10,14 +10,82 @@ export interface ChangeLogItem {
   createdAt: string;
 }
 
+function formatChangeLogMessage(
+  log: ChangeLogItem,
+  employeeNameById: Map<string, string>
+): string {
+  const d = log.details;
+  switch (log.action) {
+    case "ROSTER_GENERATED":
+      return `Generated ${String(d.month ?? "")}: ${String(
+        d.workDays ?? 0
+      )} work days, ${String(d.weeklyOffDays ?? 0)} weekly offs, ${String(
+        d.gapsRemaining ?? 0
+      )} gap(s)${
+        Number(d.droppedTemporaryCovers ?? 0) > 0
+          ? `, dropped ${String(d.droppedTemporaryCovers)} orphan temporary cover(s)`
+          : ""
+      }.`;
+
+    case "ROSTER_PUBLISHED":
+      return `Published ${String(d.month ?? "")} roster (${String(
+        d.preferenceCount ?? 0
+      )} preference warnings).`;
+
+    case "ROSTER_PUBLISHED_WITH_CONFLICTS":
+      return `Published ${String(d.month ?? "")} with ${String(
+        d.mandatoryCount ?? 0
+      )} acknowledged mandatory conflict(s).`;
+
+    case "CELL_UPDATED": {
+      const empName =
+        employeeNameById.get(String(d.employeeId ?? "")) ??
+        String(d.employeeId ?? "Employee");
+      const before = (d.before as { status?: string } | null)?.status ?? "NONE";
+      const after = (d.after as { status?: string } | null)?.status ?? "NONE";
+      return `${empName} on ${String(d.date ?? "")}: ${before} → ${after} (+${String(
+        d.addedCount ?? 0
+      )} / -${String(d.resolvedCount ?? 0)} conflicts)${
+        d.revertedToDraft ? " [reverted to DRAFT]" : ""
+      }.`;
+    }
+
+    case "CELL_UNDONE": {
+      const empName =
+        employeeNameById.get(String(d.employeeId ?? "")) ??
+        String(d.employeeId ?? "Employee");
+      return `Undid edit for ${empName} on ${String(d.date ?? "")}${
+        d.removedTemporaryCover ? " (removed temporary cover)" : ""
+      }.`;
+    }
+
+    case "LEAVE_ADDED_AFTER_GEN": {
+      const dates = Array.isArray(d.dates) ? d.dates.join(", ") : "";
+      return `Added ${String(d.type ?? "PLANNED")} leave for ${String(
+        d.employeeName ?? "employee"
+      )} (${dates}); ${String(d.newGapCount ?? 0)} new gap(s).`;
+    }
+
+    case "SUGGESTION_APPLIED":
+      return `Applied ${String(d.kind ?? "suggestion")}: ${String(
+        d.title ?? ""
+      )}${d.revertedToDraft ? " [reverted to DRAFT]" : ""}.`;
+
+    default:
+      return `${log.action} (${String(d.month ?? "")})`;
+  }
+}
+
 export function ChangeHistoryPanel({
   logs,
+  employeeNameById,
   canUndo,
   undoing,
   onUndo,
   onClose,
 }: {
   logs: ChangeLogItem[];
+  employeeNameById: Map<string, string>;
   canUndo: boolean;
   undoing: boolean;
   onUndo: () => void;
@@ -64,17 +132,7 @@ export function ChangeHistoryPanel({
                 </span>
               </div>
               <div className="text-muted-foreground break-words">
-                {typeof log.details.title === "string"
-                  ? log.details.title
-                  : typeof log.details.employeeName === "string"
-                    ? `${log.details.employeeName} (${
-                        Array.isArray(log.details.dates)
-                          ? log.details.dates.join(", ")
-                          : ""
-                      })`
-                    : typeof log.details.date === "string"
-                      ? `Date ${log.details.date}`
-                      : `Month ${String(log.details.month ?? "")}`}
+                {formatChangeLogMessage(log, employeeNameById)}
               </div>
             </div>
           ))

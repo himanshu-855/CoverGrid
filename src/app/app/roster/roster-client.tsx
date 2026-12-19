@@ -155,6 +155,11 @@ export function RosterClient({
     [employees]
   );
 
+  const brandNameById = useMemo(
+    () => new Map(brands.map((b) => [b.id, b.name])),
+    [brands]
+  );
+
   const approvedLeaveKeySet = useMemo(
     () => new Set(approvedLeaveKeys),
     [approvedLeaveKeys]
@@ -495,6 +500,22 @@ export function RosterClient({
                 {showHistory ? "Hide History" : "Change history"} (
                 {changeLogs.length})
               </Button>
+              <a
+                href={`/api/roster/export?month=${encodeURIComponent(month)}&format=csv`}
+                download
+                title="Export grid as CSV (for conflicts & coverage sheets, use Excel)"
+                className="inline-flex h-8 items-center justify-center rounded-lg border border-border bg-background px-2.5 text-sm font-medium hover:bg-muted"
+              >
+                Export CSV
+              </a>
+              <a
+                href={`/api/roster/export?month=${encodeURIComponent(month)}&format=xlsx`}
+                download
+                title="Export Grid, Conflicts, and Coverage sheets as Excel (.xlsx)"
+                className="inline-flex h-8 items-center justify-center rounded-lg border border-border bg-background px-2.5 text-sm font-medium hover:bg-muted"
+              >
+                Export Excel (.xlsx)
+              </a>
               <span
                 title={
                   mandatoryCount > 0
@@ -961,6 +982,11 @@ export function RosterClient({
               conflicts={conflicts}
               summary={summary}
               processMetaById={processMetaById}
+              explainContext={{
+                brandNameById,
+                processLabelById,
+                employeeNameById,
+              }}
               onSelectTarget={handleSelectConflict}
               onOpenSuggestions={handleOpenConflictSuggestions}
               onClose={() => setShowConflicts(false)}
@@ -970,6 +996,7 @@ export function RosterClient({
           {showHistory && (
             <ChangeHistoryPanel
               logs={changeLogs}
+              employeeNameById={employeeNameById}
               canUndo={canUndo}
               undoing={undoing}
               onUndo={handleUndo}
