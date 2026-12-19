@@ -1,5 +1,13 @@
 import { prisma } from "@/lib/prisma";
 import { toDateStr } from "@/lib/dates";
+import { toEngineData } from "@/lib/engine-adapter";
+import {
+  computeCoverage,
+  getMonthDates,
+  summarizeConflicts,
+  validateRoster,
+  type Roster,
+} from "@/lib/engine";
 import type { DayOverrideInput } from "@/lib/schemas";
 
 export async function getPodsWithStats() {
@@ -238,5 +246,113 @@ export async function getLeavesData() {
       status: l.status,
       note: l.note,
     })),
+  };
+}
+
+export async function loadRosterEngineContext() {
+  const [pods, brands, employees, processes, assignments, leaves, holidays] =
+    await Promise.all([
+      prisma.pod.findMany({
+        orderBy: { name: "asc" },
+        select: { id: true, name: true, leadId: true },
+      }),
+      prisma.brand.findMany({
+        where: { active: true },
+        orderBy: { name: "asc" },
+        select: { id: true, name: true, podId: true },
+      }),
+      prisma.employee.findMany({
+        orderBy: [{ pod: { name: "asc" } }, { name: "asc" }],
+      }),
+      prisma.process.findMany({
+        orderBy: [{ brand: { name: "asc" } }, { type: "asc" }],
+      }),
+      prisma.assignment.findMany(),
+      prisma.leave.findMany(),
+      prisma.holiday.findMany({ orderBy: { date: "asc" } }),
+    ]);
+
+  const engineData = toEngineData({
+    employees,
+    processes,
+    assignments,
+    leaves,
+    holidays,
+  });
+
+  return {
+    pods,
+    brands,
+    employees,
+    processes,
+    assignments,
+    holidays,
+    engineData,
+  };
+}
+
+export async function getRosterPageData(month: string) {
+  const [ctx, rosterRow] = await Promise.all([
+    loadRosterEngineContext(),
+    prisma.roster.findUnique({
+      where: { month },
+      include: { entries: true },
+    }),
+  ]);
+
+  const dates = getMonthDates(month);
+  const roster: Roster = {};
+
+  if (rosterRow) {
+    for (const entry of rosterRow.entries) {
+      const dateStr = toDateStr(entry.date);
+      if (!roster[entry.employeeId]) {
+        roster[entry.employeeId] = {};
+      }
+      roster[entry.employeeId][dateStr] = {
+        employeeId: entry.employeeId,
+        date: dateStr,
+        status: entry.status,
+        locked: entry.locked,
+        source: entry.source,
+      };
+    }
+  }
+
+  const hasRoster = Boolean(rosterRow);
+  const conflicts = hasRoster
+    ? validateRoster(month, roster, ctx.engineData)
+    : [];
+  const coverage = hasRoster
+    ? computeCoverage(roster, ctx.engineData, month)
+    : [];
+  const summary = summarizeConflicts(conflicts);
+
+  return {
+    month,
+    dates,
+    pods: ctx.pods,
+    brands: ctx.brands,
+    employees: ctx.engineData.employees,
+    processes: ctx.engineData.processes,
+    assignments: ctx.engineData.assignments,
+    holidays: ctx.holidays.map((h) => ({
+      date: toDateStr(h.date),
+      name: h.name,
+    })),
+    rosterRecord: rosterRow
+      ? {
+          id: rosterRow.id,
+          month: rosterRow.month,
+          status: rosterRow.status,
+          publishedAt: rosterRow.publishedAt
+            ? rosterRow.publishedAt.toISOString()
+            : null,
+        }
+      : null,
+    roster,
+    coverage,
+    conflicts,
+    summary,
   };
 }

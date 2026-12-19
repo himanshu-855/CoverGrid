@@ -1,0 +1,805 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { cn } from "@/lib/utils";
+import { weekdayOf } from "@/lib/dates";
+import type {
+  Conflict,
+  ConflictSummary,
+  EngineAssignment,
+  EngineEmployee,
+  EngineProcess,
+  ProcessCoverage,
+  Roster,
+} from "@/lib/engine";
+import { generateRosterAction, publishRosterAction } from "./actions";
+import { ConflictsPanel } from "./conflicts-panel";
+import { RosterGrid, type HighlightTarget } from "./roster-grid";
+
+interface PodInfo {
+  id: string;
+  name: string;
+  leadId: string | null;
+}
+
+interface BrandInfo {
+  id: string;
+  name: string;
+  podId: string;
+}
+
+interface HolidayInfo {
+  date: string;
+  name: string;
+}
+
+interface RosterRecordInfo {
+  id: string;
+  month: string;
+  status: "DRAFT" | "PUBLISHED";
+  publishedAt: string | null;
+}
+
+export interface RosterPageProps {
+  month: string;
+  dates: string[];
+  pods: PodInfo[];
+  brands: BrandInfo[];
+  employees: EngineEmployee[];
+  processes: EngineProcess[];
+  assignments: EngineAssignment[];
+  holidays: HolidayInfo[];
+  rosterRecord: RosterRecordInfo | null;
+  roster: Roster;
+  coverage: ProcessCoverage[];
+  conflicts: Conflict[];
+  summary: ConflictSummary;
+}
+
+export function RosterClient({
+  month,
+  dates,
+  pods,
+  brands,
+  employees,
+  processes,
+  assignments,
+  holidays,
+  rosterRecord,
+  roster,
+  coverage,
+  conflicts,
+  summary,
+}: RosterPageProps) {
+  const router = useRouter();
+  const [activeTab, setActiveTab] = useState("company");
+  const [companyPodFilter, setCompanyPodFilter] = useState("__all__");
+  const [selectedPodId, setSelectedPodId] = useState(pods[0]?.id ?? "");
+  const [selectedBrandId, setSelectedBrandId] = useState(brands[0]?.id ?? "");
+  const [selectedProcessId, setSelectedProcessId] = useState(
+    processes[0]?.id ?? ""
+  );
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState(
+    employees.find((e) => e.active)?.id ?? employees[0]?.id ?? ""
+  );
+
+  const [showConflicts, setShowConflicts] = useState(true);
+  const [highlight, setHighlight] = useState<HighlightTarget | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [ackDialogOpen, setAckDialogOpen] = useState(false);
+
+  const activeEmployees = useMemo(
+    () => employees.filter((e) => e.active),
+    [employees]
+  );
+
+  const podNameById = useMemo(
+    () => new Map(pods.map((p) => [p.id, p.name])),
+    [pods]
+  );
+  const podLeadIds = useMemo(
+    () =>
+      new Set(
+        pods.map((p) => p.leadId).filter((id): id is string => Boolean(id))
+      ),
+    [pods]
+  );
+  const brandById = useMemo(
+    () => new Map(brands.map((b) => [b.id, b])),
+    [brands]
+  );
+  const holidaysByDate = useMemo(
+    () => new Map(holidays.map((h) => [h.date, h.name])),
+    [holidays]
+  );
+  const processMetaById = useMemo(() => {
+    const map = new Map<
+      string,
+      { id: string; brandName: string; type: string; name: string | null }
+    >();
+    for (const p of processes) {
+      map.set(p.id, {
+        id: p.id,
+        brandName: brandById.get(p.brandId)?.name ?? "Unknown",
+        type: p.type,
+        name: p.name,
+      });
+    }
+    return map;
+  }, [processes, brandById]);
+
+  // Outlines strictly from validateRoster & computeCoverage results
+  const { redCellKeys, amberCellKeys } = useMemo(() => {
+    const red = new Set<string>();
+    const amber = new Set<string>();
+
+    for (const c of conflicts) {
+      if (c.severity !== "MANDATORY") continue;
+      for (const eid of c.employeeIds) {
+        red.add(`${eid}:${c.date}`);
+      }
+    }
+
+    for (const cov of coverage) {
+      if (cov.status === "COVERED_TIGHT") {
+        for (const eid of cov.assigned) {
+          amber.add(`${eid}:${cov.date}`);
+        }
+      }
+    }
+
+    return { redCellKeys: red, amberCellKeys: amber };
+  }, [conflicts, coverage]);
+
+  const coveragePct = useMemo(() => {
+    const open = coverage.filter((c) => c.demand > 0);
+    if (open.length === 0) return 100;
+    const covered = open.filter((c) => c.status !== "GAP").length;
+    return Math.round((covered / open.length) * 100);
+  }, [coverage]);
+
+  const coverageByProcDate = useMemo(() => {
+    const map = new Map<string, ProcessCoverage>();
+    for (const cov of coverage) {
+      map.set(`${cov.processId}:${cov.date}`, cov);
+    }
+    return map;
+  }, [coverage]);
+
+  const mandatoryCount = summary.bySeverity.MANDATORY;
+  const preferenceCount = summary.bySeverity.PREFERENCE;
+
+  async function handleGenerate() {
+    setGenerating(true);
+    const res = await generateRosterAction(month);
+    setGenerating(false);
+    if (!res.ok) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success(
+      `Generated ${month} roster: ${res.data.workDays} work days, ${res.data.weeklyOffDays} weekly offs, ${res.data.gapsRemaining} gap(s) remaining.`
+    );
+    router.refresh();
+  }
+
+  async function handlePublish(acknowledge: boolean) {
+    setPublishing(true);
+    const res = await publishRosterAction(month, acknowledge);
+    setPublishing(false);
+    if (!res.ok) {
+      toast.error(res.error);
+      return;
+    }
+    setAckDialogOpen(false);
+    toast.success(
+      acknowledge
+        ? `Roster for ${month} published with ${res.data.mandatoryCount} acknowledged mandatory conflict(s).`
+        : `Roster for ${month} published.`
+    );
+    router.refresh();
+  }
+
+  function handleSelectConflict(target: HighlightTarget) {
+    if (activeTab !== "company") {
+      setActiveTab("company");
+    }
+    if (companyPodFilter !== "__all__" && target.employeeIds.length > 0) {
+      const anyVisible = activeEmployees.some(
+        (e) =>
+          e.podId === companyPodFilter && target.employeeIds.includes(e.id)
+      );
+      if (!anyVisible) {
+        setCompanyPodFilter("__all__");
+      }
+    }
+    setHighlight({ ...target });
+  }
+
+  const companyEmployees = useMemo(() => {
+    if (companyPodFilter === "__all__") return activeEmployees;
+    return activeEmployees.filter((e) => e.podId === companyPodFilter);
+  }, [activeEmployees, companyPodFilter]);
+
+  const podEmployees = useMemo(
+    () => activeEmployees.filter((e) => e.podId === selectedPodId),
+    [activeEmployees, selectedPodId]
+  );
+
+  const brandProcesses = useMemo(
+    () => processes.filter((p) => p.brandId === selectedBrandId),
+    [processes, selectedBrandId]
+  );
+
+  const selectedProcess = processes.find((p) => p.id === selectedProcessId);
+  const processAssignees = useMemo(() => {
+    const empMap = new Map(activeEmployees.map((e) => [e.id, e]));
+    return assignments
+      .filter((a) => a.processId === selectedProcessId)
+      .map((a) => ({
+        role: a.role,
+        employee: empMap.get(a.employeeId),
+      }))
+      .filter(
+        (x): x is { role: "PRIMARY" | "BACKUP"; employee: EngineEmployee } =>
+          Boolean(x.employee)
+      );
+  }, [assignments, selectedProcessId, activeEmployees]);
+
+  const selectedEmployee = activeEmployees.find(
+    (e) => e.id === selectedEmployeeId
+  );
+  const employeeConflicts = useMemo(
+    () =>
+      conflicts.filter((c) => c.employeeIds.includes(selectedEmployeeId)),
+    [conflicts, selectedEmployeeId]
+  );
+  const employeeCounts = useMemo(() => {
+    let work = 0;
+    let offs = 0;
+    const empCells = roster[selectedEmployeeId] ?? {};
+    for (const d of dates) {
+      const st = empCells[d]?.status;
+      if (st === "WORK") work += 1;
+      else if (st) offs += 1;
+    }
+    return { work, offs };
+  }, [roster, selectedEmployeeId, dates]);
+
+  return (
+    <div className="space-y-4">
+      {/* Header & Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight">Roster</h1>
+          <Input
+            type="month"
+            aria-label="Roster month"
+            className="w-40"
+            value={month}
+            onChange={(e) => {
+              if (e.target.value) {
+                router.push(`/app/roster?month=${e.target.value}`);
+              }
+            }}
+          />
+          {rosterRecord ? (
+            <Badge
+              variant={
+                rosterRecord.status === "PUBLISHED" ? "default" : "secondary"
+              }
+            >
+              {rosterRecord.status}
+            </Badge>
+          ) : (
+            <Badge variant="outline">Not Generated</Badge>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button onClick={handleGenerate} disabled={generating}>
+            {generating ? "Generating..." : "Generate roster"}
+          </Button>
+          {rosterRecord && (
+            <>
+              <Button
+                variant="outline"
+                onClick={() => setShowConflicts((v) => !v)}
+              >
+                {showConflicts ? "Hide Conflicts" : "Show Conflicts"} (
+                {mandatoryCount})
+              </Button>
+              <span
+                title={
+                  mandatoryCount > 0
+                    ? `Disabled: ${mandatoryCount} mandatory conflict(s) exist`
+                    : "Publish roster"
+                }
+              >
+                <Button
+                  variant="default"
+                  disabled={publishing || mandatoryCount > 0}
+                  onClick={() => handlePublish(false)}
+                >
+                  Publish
+                </Button>
+              </span>
+              {mandatoryCount > 0 && (
+                <Button
+                  variant="destructive"
+                  disabled={publishing}
+                  onClick={() => setAckDialogOpen(true)}
+                >
+                  Publish with acknowledged conflicts
+                </Button>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Summary Chips */}
+      {rosterRecord && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <Badge variant={mandatoryCount > 0 ? "destructive" : "secondary"}>
+            Mandatory conflicts: {mandatoryCount}
+          </Badge>
+          <Badge variant="outline">
+            Preference conflicts: {preferenceCount}
+          </Badge>
+          <Badge variant="secondary">Coverage: {coveragePct}%</Badge>
+          <Badge variant="outline">Employees: {activeEmployees.length}</Badge>
+          <Badge variant="outline">Processes: {processes.length}</Badge>
+        </div>
+      )}
+
+      {/* Empty State */}
+      {!rosterRecord ? (
+        <Card>
+          <CardContent className="flex flex-col items-center justify-center gap-3 py-12 text-center">
+            <p className="text-sm text-muted-foreground">
+              No roster for this month, click Generate.
+            </p>
+            <Button onClick={handleGenerate} disabled={generating}>
+              {generating ? "Generating..." : "Generate roster"}
+            </Button>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+          <div className="min-w-0 flex-1">
+            <Tabs value={activeTab} onValueChange={setActiveTab}>
+              <TabsList>
+                <TabsTrigger value="company">Company</TabsTrigger>
+                <TabsTrigger value="pod">Pod</TabsTrigger>
+                <TabsTrigger value="brand">Brand</TabsTrigger>
+                <TabsTrigger value="process">Process</TabsTrigger>
+                <TabsTrigger value="employee">Employee</TabsTrigger>
+              </TabsList>
+
+              {/* 1. Company View */}
+              <TabsContent value="company" className="space-y-3 pt-2">
+                <div className="flex items-center gap-3">
+                  <div className="w-52">
+                    <Select
+                      value={companyPodFilter}
+                      onValueChange={(v) => setCompanyPodFilter(v ?? "__all__")}
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue>
+                          {companyPodFilter === "__all__"
+                            ? "All Pods"
+                            : podNameById.get(companyPodFilter) ?? "All Pods"}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__all__">All Pods</SelectItem>
+                        {pods.map((p) => (
+                          <SelectItem key={p.id} value={p.id}>
+                            {p.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+                <RosterGrid
+                  employees={companyEmployees}
+                  podNameById={podNameById}
+                  podLeadIds={podLeadIds}
+                  dates={dates}
+                  holidaysByDate={holidaysByDate}
+                  roster={roster}
+                  redCellKeys={redCellKeys}
+                  amberCellKeys={amberCellKeys}
+                  highlight={highlight}
+                />
+              </TabsContent>
+
+              {/* 2. Pod View */}
+              <TabsContent value="pod" className="space-y-3 pt-2">
+                <div className="w-56">
+                  <Select
+                    value={selectedPodId}
+                    onValueChange={(v) => v && setSelectedPodId(v)}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue>
+                        {podNameById.get(selectedPodId) ?? "Select pod"}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {pods.map((p) => (
+                        <SelectItem key={p.id} value={p.id}>
+                          {p.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <RosterGrid
+                  employees={podEmployees}
+                  podNameById={podNameById}
+                  podLeadIds={podLeadIds}
+                  dates={dates}
+                  holidaysByDate={holidaysByDate}
+                  roster={roster}
+                  redCellKeys={redCellKeys}
+                  amberCellKeys={amberCellKeys}
+                  highlight={highlight}
+                />
+              </TabsContent>
+
+              {/* 3. Brand View */}
+              <TabsContent value="brand" className="space-y-4 pt-2">
+                <div className="w-64">
+                  <Select
+                    value={selectedBrandId}
+                    onValueChange={(v) => v && setSelectedBrandId(v)}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue>
+                        {brandById.get(selectedBrandId)?.name ?? "Select brand"}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {brands.map((b) => (
+                        <SelectItem key={b.id} value={b.id}>
+                          {b.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {brandProcesses.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    No processes for this brand.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {brandProcesses.map((proc) => {
+                      const assignedEmps = assignments
+                        .filter((a) => a.processId === proc.id)
+                        .map((a) => {
+                          const e = activeEmployees.find(
+                            (emp) => emp.id === a.employeeId
+                          );
+                          return e ? `${e.name} (${a.role})` : null;
+                        })
+                        .filter(Boolean);
+
+                      return (
+                        <Card key={proc.id}>
+                          <CardHeader className="pb-2">
+                            <CardTitle className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                              <span>
+                                {proc.type}
+                                {proc.name ? ` (${proc.name})` : ""} —{" "}
+                                <span className="font-mono text-xs text-muted-foreground">
+                                  {proc.calendarType}
+                                </span>
+                              </span>
+                              <span className="text-xs font-normal text-muted-foreground">
+                                {assignedEmps.length > 0
+                                  ? assignedEmps.join(", ")
+                                  : "Unassigned"}
+                              </span>
+                            </CardTitle>
+                          </CardHeader>
+                          <CardContent className="overflow-x-auto">
+                            <div className="flex w-max gap-1">
+                              {dates.map((d) => {
+                                const cov = coverageByProcDate.get(
+                                  `${proc.id}:${d}`
+                                );
+                                const status = cov?.status ?? "CLOSED";
+                                return (
+                                  <div
+                                    key={d}
+                                    title={`${d} • ${status} • ${
+                                      cov?.supply ?? 0
+                                    }/${cov?.demand ?? 0}${
+                                      cov?.reliesOnBackup
+                                        ? " • Relies on BACKUP"
+                                        : ""
+                                    }`}
+                                    className={cn(
+                                      "flex w-10 flex-col items-center rounded border px-1 py-1 text-[10px]",
+                                      status === "COVERED_SAFE" &&
+                                        "border-green-300 bg-green-500/15 text-green-800",
+                                      status === "COVERED_TIGHT" &&
+                                        "border-amber-300 bg-amber-500/15 text-amber-800",
+                                      status === "GAP" &&
+                                        "border-red-300 bg-red-500/15 text-red-800",
+                                      status === "CLOSED" &&
+                                        "border-border bg-muted text-muted-foreground"
+                                    )}
+                                  >
+                                    <span className="font-mono">
+                                      {d.slice(8)}
+                                    </span>
+                                    <span className="font-semibold">
+                                      {cov
+                                        ? `${cov.supply}/${cov.demand}`
+                                        : "0/0"}
+                                    </span>
+                                    {cov?.reliesOnBackup && (
+                                      <span className="text-[9px] font-bold">
+                                        B
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </CardContent>
+                        </Card>
+                      );
+                    })}
+                  </div>
+                )}
+              </TabsContent>
+
+              {/* 4. Process View */}
+              <TabsContent value="process" className="space-y-4 pt-2">
+                <div className="w-72">
+                  <Select
+                    value={selectedProcessId}
+                    onValueChange={(v) => v && setSelectedProcessId(v)}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue>
+                        {processMetaById.get(selectedProcessId)
+                          ? `${processMetaById.get(selectedProcessId)!.brandName} — ${processMetaById.get(selectedProcessId)!.type}`
+                          : "Select process"}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {processes.map((p) => {
+                        const meta = processMetaById.get(p.id);
+                        return (
+                          <SelectItem key={p.id} value={p.id}>
+                            {meta?.brandName} — {p.type}
+                            {p.name ? ` (${p.name})` : ""}
+                          </SelectItem>
+                        );
+                      })}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {selectedProcess && (
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap gap-2 text-xs">
+                      <Badge variant="outline">
+                        Calendar: {selectedProcess.calendarType}
+                      </Badge>
+                      <Badge variant="outline">
+                        Base Min Coverage: {selectedProcess.minCoverage}
+                      </Badge>
+                      <Badge variant="secondary">
+                        Assigned: {processAssignees.length}
+                      </Badge>
+                    </div>
+
+                    <RosterGrid
+                      employees={processAssignees.map((a) => a.employee)}
+                      podNameById={podNameById}
+                      podLeadIds={podLeadIds}
+                      dates={dates}
+                      holidaysByDate={holidaysByDate}
+                      roster={roster}
+                      redCellKeys={redCellKeys}
+                      amberCellKeys={amberCellKeys}
+                      highlight={highlight}
+                    />
+                  </div>
+                )}
+              </TabsContent>
+
+              {/* 5. Employee View */}
+              <TabsContent value="employee" className="space-y-4 pt-2">
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="w-64">
+                    <Select
+                      value={selectedEmployeeId}
+                      onValueChange={(v) => v && setSelectedEmployeeId(v)}
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue>
+                          {selectedEmployee?.name ?? "Select employee"}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        {activeEmployees.map((e) => (
+                          <SelectItem key={e.id} value={e.id}>
+                            {e.name} ({podNameById.get(e.podId)})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <Badge variant="secondary">
+                    Work days: {employeeCounts.work}
+                  </Badge>
+                  <Badge variant="outline">
+                    Offs / Leaves / Holidays: {employeeCounts.offs}
+                  </Badge>
+                </div>
+
+                {selectedEmployee && (
+                  <div className="grid grid-cols-7 gap-1.5 rounded-md border p-3 text-xs">
+                    {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(
+                      (day) => (
+                        <div
+                          key={day}
+                          className="pb-1 text-center font-semibold text-muted-foreground"
+                        >
+                          {day}
+                        </div>
+                      )
+                    )}
+                    {dates.length > 0 &&
+                      Array.from({ length: weekdayOf(dates[0]) }).map(
+                        (_, i) => <div key={`pad-${i}`} />
+                      )}
+                    {dates.map((d) => {
+                      const cell = roster[selectedEmployee.id]?.[d];
+                      const holidayName = holidaysByDate.get(d);
+                      const status = cell?.status;
+                      return (
+                        <div
+                          key={d}
+                          title={holidayName ?? undefined}
+                          className={cn(
+                            "rounded border p-2",
+                            status === "WEEKLY_OFF" && "bg-zinc-100",
+                            status === "LEAVE" && "bg-blue-50",
+                            status === "COMP_OFF" && "bg-teal-50",
+                            status === "HOLIDAY" && "bg-purple-50"
+                          )}
+                        >
+                          <div className="flex justify-between font-mono text-[11px]">
+                            <span>{d.slice(8)}</span>
+                            <span>{status ?? "?"}</span>
+                          </div>
+                          {holidayName && (
+                            <div className="truncate text-[10px] text-purple-800">
+                              {holidayName}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <h3 className="text-sm font-semibold">
+                    Conflicts Affecting {selectedEmployee?.name} (
+                    {employeeConflicts.length})
+                  </h3>
+                  {employeeConflicts.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      No conflicts for this employee.
+                    </p>
+                  ) : (
+                    <div className="space-y-1 text-xs">
+                      {employeeConflicts.map((c) => (
+                        <div
+                          key={c.id}
+                          className="flex items-center justify-between rounded border p-2"
+                        >
+                          <span>
+                            <span className="font-mono font-semibold">
+                              {c.date}
+                            </span>{" "}
+                            — {c.message}
+                          </span>
+                          <Badge
+                            variant={
+                              c.severity === "MANDATORY"
+                                ? "destructive"
+                                : "outline"
+                            }
+                          >
+                            {c.severity}
+                          </Badge>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </TabsContent>
+            </Tabs>
+          </div>
+
+          {showConflicts && (
+            <ConflictsPanel
+              conflicts={conflicts}
+              summary={summary}
+              processMetaById={processMetaById}
+              onSelectTarget={handleSelectConflict}
+              onClose={() => setShowConflicts(false)}
+            />
+          )}
+        </div>
+      )}
+
+      {/* Publish with acknowledged conflicts dialog */}
+      <Dialog open={ackDialogOpen} onOpenChange={setAckDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Publish Roster with Unresolved Conflicts?</DialogTitle>
+            <DialogDescription>
+              This roster for {month} currently has {mandatoryCount} mandatory
+              conflict(s) and {preferenceCount} preference warning(s).
+              Publishing will record an acknowledgement entry in the ChangeLog.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setAckDialogOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={publishing}
+              onClick={() => handlePublish(true)}
+            >
+              {publishing ? "Publishing..." : "Acknowledge & Publish"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
