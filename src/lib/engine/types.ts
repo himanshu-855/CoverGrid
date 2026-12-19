@@ -120,3 +120,25 @@ export interface EngineData {
   leaves: EngineLeave[];
   holidays: EngineHolidays;
 }
+
+export interface GenerateRosterOptions {
+  /** Existing locked cells to preserve; locked cells win over everything. */
+  lockedCells?: RosterCell[];
+  /** Deterministic rotation offset for tie-breaking / fairness. */
+  seedOffset?: number;
+}
+
+export interface RosterStats {
+  employeeCount: number;
+  workDays: number;
+  weeklyOffDays: number;
+  gapsRemaining: number;
+  swapsMade: number;
+  sundayOffsByEmployee: Record<string, number>;
+}
+
+export interface GenerateRosterResult {
+  roster: Roster;
+  unresolved: Conflict[];
+  stats: RosterStats;
+}
