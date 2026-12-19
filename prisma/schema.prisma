@@ -81,6 +81,7 @@ model Employee {
   assignments            Assignment[]
   leaves                 Leave[]
   rosterEntries          RosterEntry[]
+  temporaryCovers        TemporaryCover[]
   createdAt              DateTime      @default(now())
   updatedAt              DateTime      @updatedAt
 
@@ -110,6 +111,7 @@ model Process {
   minCoverage  Int          @default(1)
   dayOverrides Json         @default("[]")
   assignments  Assignment[]
+  temporaryCovers TemporaryCover[]
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 
@@ -160,6 +162,7 @@ model Roster {
   status      RosterStatus  @default(DRAFT)
   publishedAt DateTime?
   entries     RosterEntry[]
+  temporaryCovers TemporaryCover[]
   changeLogs  ChangeLog[]
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
@@ -191,4 +194,20 @@ model ChangeLog {
   details   Json
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+model TemporaryCover {
+  id         String   @id @default(cuid())
+  rosterId   String
+  roster     Roster   @relation(fields: [rosterId], references: [id], onDelete: Cascade)
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  processId  String
+  process    Process  @relation(fields: [processId], references: [id], onDelete: Restrict)
+  date       DateTime @db.Date
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([rosterId, employeeId, processId, date])
+  @@index([rosterId, date])
 }

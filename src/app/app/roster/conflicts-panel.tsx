@@ -19,12 +19,14 @@ export function ConflictsPanel({
   summary,
   processMetaById,
   onSelectTarget,
+  onOpenSuggestions,
   onClose,
 }: {
   conflicts: Conflict[];
   summary: ConflictSummary;
   processMetaById: Map<string, ProcessMeta>;
   onSelectTarget: (target: HighlightTarget) => void;
+  onOpenSuggestions: (conflict: Conflict) => void;
   onClose: () => void;
 }) {
   const [expandedProc, setExpandedProc] = useState<Record<string, boolean>>({});
@@ -114,26 +116,40 @@ export function ConflictsPanel({
                     </button>
 
                     {isOpen && (
-                      <div className="mt-2 flex flex-wrap gap-1 pl-4">
+                      <div className="mt-2 space-y-1.5 pl-4">
                         {group.gapDates.map((d) => {
                           const c = conflictByProcDate.get(
                             `${group.processId}:${d}`
                           );
                           return (
-                            <button
+                            <div
                               key={d}
-                              type="button"
-                              onClick={() =>
-                                onSelectTarget({
-                                  employeeIds: c?.employeeIds ?? [],
-                                  date: d,
-                                })
-                              }
-                              title={c?.message}
-                              className="rounded border bg-red-50 px-1.5 py-0.5 font-mono text-[11px] text-red-700 hover:bg-red-100"
+                              className="flex items-center justify-between gap-1"
                             >
-                              {d}
-                            </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onSelectTarget({
+                                    employeeIds: c?.employeeIds ?? [],
+                                    date: d,
+                                  })
+                                }
+                                title={c?.message}
+                                className="rounded border bg-red-50 px-1.5 py-0.5 font-mono text-[11px] text-red-700 hover:bg-red-100"
+                              >
+                                {d}
+                              </button>
+                              {c && (
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  variant="outline"
+                                  onClick={() => onOpenSuggestions(c)}
+                                >
+                                  Suggestions
+                                </Button>
+                              )}
+                            </div>
                           );
                         })}
                       </div>
@@ -153,20 +169,32 @@ export function ConflictsPanel({
             </div>
             <div className="space-y-1.5">
               {summary.crossBrandGaps.map((c) => (
-                <button
+                <div
                   key={c.id}
-                  type="button"
-                  onClick={() =>
-                    onSelectTarget({
-                      employeeIds: c.employeeIds,
-                      date: c.date,
-                    })
-                  }
-                  className="block w-full rounded border p-2 text-left hover:bg-muted/50"
+                  className="rounded border p-2 space-y-1.5"
                 >
-                  <div className="font-medium text-red-700">{c.date}</div>
-                  <div className="text-muted-foreground">{c.message}</div>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSelectTarget({
+                        employeeIds: c.employeeIds,
+                        date: c.date,
+                      })
+                    }
+                    className="block w-full text-left hover:underline"
+                  >
+                    <div className="font-medium text-red-700">{c.date}</div>
+                    <div className="text-muted-foreground">{c.message}</div>
+                  </button>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    onClick={() => onOpenSuggestions(c)}
+                  >
+                    Suggestions
+                  </Button>
+                </div>
               ))}
             </div>
           </div>
@@ -180,25 +208,34 @@ export function ConflictsPanel({
             </div>
             <div className="space-y-1.5">
               {mandatoryNonProcess.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() =>
-                    onSelectTarget({
-                      employeeIds: c.employeeIds,
-                      date: c.date,
-                    })
-                  }
-                  className="block w-full rounded border p-2 text-left hover:bg-muted/50"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-medium text-red-700">{c.type}</span>
-                    <span className="font-mono text-muted-foreground">
-                      {c.date}
-                    </span>
-                  </div>
-                  <div className="text-muted-foreground">{c.message}</div>
-                </button>
+                <div key={c.id} className="rounded border p-2 space-y-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSelectTarget({
+                        employeeIds: c.employeeIds,
+                        date: c.date,
+                      })
+                    }
+                    className="block w-full text-left hover:underline"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-medium text-red-700">{c.type}</span>
+                      <span className="font-mono text-muted-foreground">
+                        {c.date}
+                      </span>
+                    </div>
+                    <div className="text-muted-foreground">{c.message}</div>
+                  </button>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    onClick={() => onOpenSuggestions(c)}
+                  >
+                    Suggestions
+                  </Button>
+                </div>
               ))}
             </div>
           </div>

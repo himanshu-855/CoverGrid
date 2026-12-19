@@ -85,6 +85,17 @@ export function validateRoster(
     procsByEmp.get(assign.employeeId)!.push(proc);
   }
 
+  const tempByProcDate = new Map<string, string[]>();
+  for (const tc of data.temporaryCover ?? []) {
+    if (!activeEmpIds.has(tc.employeeId)) continue;
+    const key = `${tc.processId}:${tc.date}`;
+    const list = tempByProcDate.get(key) ?? [];
+    if (!list.includes(tc.employeeId)) {
+      list.push(tc.employeeId);
+      tempByProcDate.set(key, list);
+    }
+  }
+
   const conflicts: Conflict[] = [];
 
   // 1, 2, 3: Coverage checks via computeCoverage
@@ -102,7 +113,19 @@ export function validateRoster(
     if (cov.demand <= 0) continue;
 
     const proc = procById.get(cov.processId)!;
-    const assignees = assigneesByProc.get(proc.id) ?? [];
+    const regularAssignees = assigneesByProc.get(proc.id) ?? [];
+    const regularIds = new Set(regularAssignees.map((a) => a.employeeId));
+    const tempIds = (tempByProcDate.get(`${proc.id}:${cov.date}`) ?? []).filter(
+      (eid) => !regularIds.has(eid)
+    );
+    const assignees: EngineAssignment[] = [
+      ...regularAssignees,
+      ...tempIds.map((eid) => ({
+        employeeId: eid,
+        processId: proc.id,
+        role: "BACKUP" as const,
+      })),
+    ];
     const procLabel = proc.name ? `${proc.type} (${proc.name})` : proc.type;
 
     // 3. INSUFFICIENT_STAFFING (structural): active assignees < demand

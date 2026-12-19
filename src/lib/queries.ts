@@ -250,28 +250,39 @@ export async function getLeavesData() {
   };
 }
 
-export async function loadRosterEngineContext() {
-  const [pods, brands, employees, processes, assignments, leaves, holidays] =
-    await Promise.all([
-      prisma.pod.findMany({
-        orderBy: { name: "asc" },
-        select: { id: true, name: true, leadId: true },
-      }),
-      prisma.brand.findMany({
-        where: { active: true },
-        orderBy: { name: "asc" },
-        select: { id: true, name: true, podId: true },
-      }),
-      prisma.employee.findMany({
-        orderBy: [{ pod: { name: "asc" } }, { name: "asc" }],
-      }),
-      prisma.process.findMany({
-        orderBy: [{ brand: { name: "asc" } }, { type: "asc" }],
-      }),
-      prisma.assignment.findMany(),
-      prisma.leave.findMany(),
-      prisma.holiday.findMany({ orderBy: { date: "asc" } }),
-    ]);
+export async function loadRosterEngineContext(rosterId?: string) {
+  const [
+    pods,
+    brands,
+    employees,
+    processes,
+    assignments,
+    leaves,
+    holidays,
+    temporaryCovers,
+  ] = await Promise.all([
+    prisma.pod.findMany({
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, leadId: true },
+    }),
+    prisma.brand.findMany({
+      where: { active: true },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, podId: true },
+    }),
+    prisma.employee.findMany({
+      orderBy: [{ pod: { name: "asc" } }, { name: "asc" }],
+    }),
+    prisma.process.findMany({
+      orderBy: [{ brand: { name: "asc" } }, { type: "asc" }],
+    }),
+    prisma.assignment.findMany(),
+    prisma.leave.findMany(),
+    prisma.holiday.findMany({ orderBy: { date: "asc" } }),
+    rosterId
+      ? prisma.temporaryCover.findMany({ where: { rosterId } })
+      : Promise.resolve([]),
+  ]);
 
   const engineData = toEngineData({
     employees,
@@ -279,6 +290,7 @@ export async function loadRosterEngineContext() {
     assignments,
     leaves,
     holidays,
+    temporaryCovers,
   });
 
   return {
@@ -288,18 +300,24 @@ export async function loadRosterEngineContext() {
     processes,
     assignments,
     holidays,
+    temporaryCovers,
     engineData,
   };
 }
 
 export async function getRosterPageData(month: string) {
-  const [ctx, rosterRow] = await Promise.all([
-    loadRosterEngineContext(),
-    prisma.roster.findUnique({
-      where: { month },
-      include: { entries: true },
-    }),
-  ]);
+  const rosterRow = await prisma.roster.findUnique({
+    where: { month },
+    include: {
+      entries: true,
+      changeLogs: {
+        orderBy: { createdAt: "desc" },
+        take: 25,
+      },
+    },
+  });
+
+  const ctx = await loadRosterEngineContext(rosterRow?.id);
 
   const dates = getMonthDates(month);
   const roster: Roster = {};
@@ -338,7 +356,7 @@ export async function getRosterPageData(month: string) {
     const recentLogs = await prisma.changeLog.findMany({
       where: {
         rosterId: rosterRow.id,
-        action: { in: ["CELL_UPDATED", "CELL_UNDONE"] },
+        action: { in: ["CELL_UPDATED", "SUGGESTION_APPLIED", "CELL_UNDONE"] },
       },
       orderBy: { createdAt: "desc" },
       take: 20,
@@ -356,6 +374,18 @@ export async function getRosterPageData(month: string) {
           canUndo = cellsMatch(roster[empId]?.[dt], afterSnap);
         }
         break;
+      } else if (log.action === "SUGGESTION_APPLIED" && !undoneIds.has(log.id)) {
+        const changeList = Array.isArray(details.changes)
+          ? (details.changes as Array<{
+              employeeId: string;
+              date: string;
+              after: CellSnapshot;
+            }>)
+          : [];
+        canUndo = changeList.every((ch) =>
+          cellsMatch(roster[ch.employeeId]?.[ch.date], ch.after)
+        );
+        break;
       }
     }
   }
@@ -371,6 +401,13 @@ export async function getRosterPageData(month: string) {
     holidays: ctx.holidays.map((h) => ({
       date: toDateStr(h.date),
       name: h.name,
+    })),
+    temporaryCovers: ctx.engineData.temporaryCover ?? [],
+    changeLogs: (rosterRow?.changeLogs ?? []).map((log) => ({
+      id: log.id,
+      action: log.action,
+      details: log.details as Record<string, unknown>,
+      createdAt: log.createdAt.toISOString(),
     })),
     approvedLeaveKeys,
     canUndo,

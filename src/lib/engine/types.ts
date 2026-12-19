@@ -121,6 +121,13 @@ export interface ProcessCoverage {
   reliesOnBackup: boolean;
 }
 
+export interface TemporaryCoverEntry {
+  employeeId: string;
+  processId: string;
+  /** UTC "YYYY-MM-DD" */
+  date: string;
+}
+
 export interface EngineData {
   employees: EngineEmployee[];
   processes: EngineProcess[];
@@ -129,6 +136,8 @@ export interface EngineData {
   holidays: EngineHolidays;
   /** Optional list of process ID pairs [procA, procB] that cannot be worked simultaneously by one employee. */
   incompatibleProcessPairs?: Array<[string, string]>;
+  /** Optional date-specific temporary cover assignments (treated as BACKUP on that date only). */
+  temporaryCover?: TemporaryCoverEntry[];
 }
 
 export interface ValidateRosterOptions {
@@ -156,6 +165,49 @@ export interface ConflictSummary {
   byType: Record<string, number>;
   byProcess: ProcessConflictGroup[];
   crossBrandGaps: Conflict[];
+}
+
+export type SuggestionKind =
+  | "BACKUP_COVER"
+  | "SWAP_WEEKLY_OFF"
+  | "COMP_OFF_SHIFT"
+  | "ADJUST_REQUIREMENT"
+  | "UNRESOLVABLE";
+
+export interface SuggestionChange {
+  employeeId: string;
+  date: string;
+  from: RosterCellStatus | null;
+  to: RosterCellStatus;
+}
+
+export interface SuggestionImpact {
+  resolved: number;
+  added: number;
+  newMandatory: number;
+}
+
+export interface Suggestion {
+  id: string;
+  kind: SuggestionKind;
+  title: string;
+  explanation: string;
+  changes: SuggestionChange[];
+  temporaryAssignment?: TemporaryCoverEntry;
+  /** Optional adjusted requirement for ADJUST_REQUIREMENT suggestions. */
+  adjustedRequirement?: {
+    processId: string;
+    date: string;
+    minCoverage: number;
+  };
+  impact: SuggestionImpact;
+  rank: number;
+  applicable: boolean;
+}
+
+export interface SuggestResolutionsOptions {
+  /** Maximum suggestions to return (default 5). */
+  limit?: number;
 }
 
 export interface GenerateRosterOptions {

@@ -9,3 +9,4 @@ export { generateRoster } from "./generate-roster";
 export { validateRoster } from "./validate-roster";
 export { validateDelta } from "./validate-delta";
 export { summarizeConflicts } from "./summarize-conflicts";
+export { suggestResolutions } from "./suggest-resolutions";

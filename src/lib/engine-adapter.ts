@@ -4,6 +4,7 @@ import type {
   Holiday,
   Leave,
   Process,
+  TemporaryCover,
 } from "@prisma/client";
 import { toDateStr } from "@/lib/dates";
 import type {
@@ -13,6 +14,7 @@ import type {
   EngineEmployee,
   EngineLeave,
   EngineProcess,
+  TemporaryCoverEntry,
 } from "@/lib/engine/types";
 
 export function toEngineEmployee(emp: Employee): EngineEmployee {
@@ -64,6 +66,7 @@ export function toEngineData(input: {
   assignments: Assignment[];
   leaves: Leave[];
   holidays: Holiday[];
+  temporaryCovers?: TemporaryCover[];
 }): EngineData {
   const approvedLeaves: EngineLeave[] = input.leaves
     .filter((l) => l.status === "APPROVED")
@@ -73,11 +76,20 @@ export function toEngineData(input: {
       type: l.type,
     }));
 
+  const temporaryCover: TemporaryCoverEntry[] = (
+    input.temporaryCovers ?? []
+  ).map((tc) => ({
+    employeeId: tc.employeeId,
+    processId: tc.processId,
+    date: toDateStr(tc.date),
+  }));
+
   return {
     employees: input.employees.map(toEngineEmployee),
     processes: input.processes.map(toEngineProcess),
     assignments: input.assignments.map(toEngineAssignment),
     leaves: approvedLeaves,
     holidays: new Set(input.holidays.map((h) => toDateStr(h.date))),
+    temporaryCover,
   };
 }

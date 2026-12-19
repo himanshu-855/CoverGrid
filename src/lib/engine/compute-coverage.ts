@@ -39,14 +39,38 @@ export function computeCoverage(
     assignmentsByProcess.set(assign.processId, list);
   }
 
+  const tempByProcDate = new Map<string, string[]>();
+  for (const tc of data.temporaryCover ?? []) {
+    if (!activeEmployeeIds.has(tc.employeeId)) continue;
+    const key = `${tc.processId}:${tc.date}`;
+    const list = tempByProcDate.get(key) ?? [];
+    if (!list.includes(tc.employeeId)) {
+      list.push(tc.employeeId);
+      tempByProcDate.set(key, list);
+    }
+  }
+
   const results: ProcessCoverage[] = [];
 
   for (const process of data.processes) {
     const procAssignments = assignmentsByProcess.get(process.id) ?? [];
+    const regularEmpIds = new Set(procAssignments.map((a) => a.employeeId));
 
     for (const date of monthDates) {
       const demand = getDemand(process, date, data.holidays);
-      const working = procAssignments.filter((a) =>
+      const tempIds = tempByProcDate.get(`${process.id}:${date}`) ?? [];
+      const effectiveAssignments: EngineAssignment[] = [
+        ...procAssignments,
+        ...tempIds
+          .filter((eid) => !regularEmpIds.has(eid))
+          .map((eid) => ({
+            employeeId: eid,
+            processId: process.id,
+            role: "BACKUP" as const,
+          })),
+      ];
+
+      const working = effectiveAssignments.filter((a) =>
         isEmployeeWorkingOnDay(roster, a.employeeId, date)
       );
 

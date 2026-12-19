@@ -34,18 +34,28 @@ import type {
   ProcessCoverage,
   Roster,
   RosterCell,
+  TemporaryCoverEntry,
 } from "@/lib/engine";
 import {
   generateRosterAction,
+  getSuggestionsForConflictAction,
   publishRosterAction,
+  runDemoScenarioAction,
   undoLastEditAction,
+  type GapWithSuggestions,
 } from "./actions";
+import { AddLeaveDialog } from "./add-leave-dialog";
 import {
   CellEditDialog,
   type EditingCellTarget,
 } from "./cell-edit-popover";
+import {
+  ChangeHistoryPanel,
+  type ChangeLogItem,
+} from "./change-history-panel";
 import { ConflictsPanel } from "./conflicts-panel";
 import { RosterGrid, type HighlightTarget } from "./roster-grid";
+import { SuggestionsDialog } from "./suggestions-dialog";
 
 interface PodInfo {
   id: string;
@@ -80,6 +90,8 @@ export interface RosterPageProps {
   processes: EngineProcess[];
   assignments: EngineAssignment[];
   holidays: HolidayInfo[];
+  temporaryCovers: TemporaryCoverEntry[];
+  changeLogs: ChangeLogItem[];
   approvedLeaveKeys: string[];
   canUndo: boolean;
   rosterRecord: RosterRecordInfo | null;
@@ -98,6 +110,8 @@ export function RosterClient({
   processes,
   assignments,
   holidays,
+  temporaryCovers,
+  changeLogs,
   approvedLeaveKeys,
   canUndo,
   rosterRecord,
@@ -119,6 +133,14 @@ export function RosterClient({
   );
 
   const [showConflicts, setShowConflicts] = useState(true);
+  const [showHistory, setShowHistory] = useState(false);
+  const [addLeaveOpen, setAddLeaveOpen] = useState(false);
+  const [suggestionsModal, setSuggestionsModal] = useState<{
+    title: string;
+    subtitle?: string;
+    gaps: GapWithSuggestions[];
+  } | null>(null);
+  const [runningDemo, setRunningDemo] = useState<string | null>(null);
   const [highlight, setHighlight] = useState<HighlightTarget | null>(null);
   const [generating, setGenerating] = useState(false);
   const [undoing, setUndoing] = useState(false);
@@ -126,6 +148,11 @@ export function RosterClient({
   const [ackDialogOpen, setAckDialogOpen] = useState(false);
   const [editingTarget, setEditingTarget] = useState<EditingCellTarget | null>(
     null
+  );
+
+  const employeeNameById = useMemo(
+    () => new Map(employees.map((e) => [e.id, e.name])),
+    [employees]
   );
 
   const approvedLeaveKeySet = useMemo(
@@ -248,6 +275,42 @@ export function RosterClient({
     }
     const deltaMsg = `+${res.data.added.length} / -${res.data.resolved.length} conflicts`;
     toast.success(`Undid edit on ${res.data.date} (${deltaMsg}).`);
+    router.refresh();
+  }
+
+  async function handleOpenConflictSuggestions(conflict: Conflict) {
+    const res = await getSuggestionsForConflictAction(month, conflict);
+    if (!res.ok) {
+      toast.error(res.error);
+      return;
+    }
+    setSuggestionsModal({
+      title: `Suggestions — ${
+        conflict.processId
+          ? processLabelById.get(conflict.processId) ?? conflict.type
+          : conflict.type
+      }`,
+      subtitle: `Impact computed via validateDelta for ${conflict.date}.`,
+      gaps: [{ conflict, suggestions: res.data }],
+    });
+  }
+
+  async function handleRunDemo(scenario: "sole_owner" | "three_person") {
+    setRunningDemo(scenario);
+    const res = await runDemoScenarioAction(month, scenario);
+    setRunningDemo(null);
+    if (!res.ok) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success(
+      `Demo: ${res.data.employeeName} marked on leave on ${res.data.date} (${res.data.newGaps.length} new gap(s)).`
+    );
+    setSuggestionsModal({
+      title: `Demo Impact — ${res.data.employeeName} (${res.data.date})`,
+      subtitle: "Showing only NEW coverage gaps and ranked resolutions.",
+      gaps: res.data.newGaps,
+    });
     router.refresh();
   }
 
@@ -389,6 +452,30 @@ export function RosterClient({
             <>
               <Button
                 variant="outline"
+                onClick={() => setAddLeaveOpen(true)}
+              >
+                Add leave after generation
+              </Button>
+              <Button
+                variant="outline"
+                disabled={Boolean(runningDemo)}
+                onClick={() => handleRunDemo("sole_owner")}
+              >
+                {runningDemo === "sole_owner"
+                  ? "Running..."
+                  : "Demo: sole owner on leave"}
+              </Button>
+              <Button
+                variant="outline"
+                disabled={Boolean(runningDemo)}
+                onClick={() => handleRunDemo("three_person")}
+              >
+                {runningDemo === "three_person"
+                  ? "Running..."
+                  : "Demo: one of three unavailable"}
+              </Button>
+              <Button
+                variant="outline"
                 disabled={undoing || !canUndo}
                 onClick={handleUndo}
               >
@@ -400,6 +487,13 @@ export function RosterClient({
               >
                 {showConflicts ? "Hide Conflicts" : "Show Conflicts"} (
                 {mandatoryCount})
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => setShowHistory((v) => !v)}
+              >
+                {showHistory ? "Hide History" : "Change history"} (
+                {changeLogs.length})
               </Button>
               <span
                 title={
@@ -442,6 +536,11 @@ export function RosterClient({
           <Badge variant="secondary">Coverage: {coveragePct}%</Badge>
           <Badge variant="outline">Employees: {activeEmployees.length}</Badge>
           <Badge variant="outline">Processes: {processes.length}</Badge>
+          {temporaryCovers.length > 0 && (
+            <Badge variant="secondary">
+              Temporary covers: {temporaryCovers.length}
+            </Badge>
+          )}
         </div>
       )}
 
@@ -863,7 +962,18 @@ export function RosterClient({
               summary={summary}
               processMetaById={processMetaById}
               onSelectTarget={handleSelectConflict}
+              onOpenSuggestions={handleOpenConflictSuggestions}
               onClose={() => setShowConflicts(false)}
+            />
+          )}
+
+          {showHistory && (
+            <ChangeHistoryPanel
+              logs={changeLogs}
+              canUndo={canUndo}
+              undoing={undoing}
+              onUndo={handleUndo}
+              onClose={() => setShowHistory(false)}
             />
           )}
         </div>
@@ -883,6 +993,32 @@ export function RosterClient({
         processLabelById={processLabelById}
         onClose={() => setEditingTarget(null)}
         onSaved={() => router.refresh()}
+      />
+
+      <AddLeaveDialog
+        month={month}
+        open={addLeaveOpen}
+        employees={activeEmployees}
+        onOpenChange={setAddLeaveOpen}
+        onCreated={(res) => {
+          setSuggestionsModal({
+            title: `Impact of Leave — ${res.employeeName}`,
+            subtitle: `Dates: ${res.addedDates.join(", ")}. Showing only NEW coverage gaps.`,
+            gaps: res.newGaps,
+          });
+          router.refresh();
+        }}
+      />
+
+      <SuggestionsDialog
+        month={month}
+        title={suggestionsModal?.title ?? "Suggestions"}
+        subtitle={suggestionsModal?.subtitle}
+        gaps={suggestionsModal?.gaps ?? null}
+        employeeNameById={employeeNameById}
+        processLabelById={processLabelById}
+        onClose={() => setSuggestionsModal(null)}
+        onApplied={() => router.refresh()}
       />
 
       {/* Publish with acknowledged conflicts dialog */}

@@ -7,14 +7,18 @@ import { fromDateStr, toDateStr } from "@/lib/dates";
 import { loadRosterEngineContext } from "@/lib/queries";
 import {
   generateRoster,
+  getMonthDates,
+  suggestResolutions,
   validateDelta,
   validateRoster,
   type Conflict,
   type Roster,
   type RosterCell,
   type RosterCellStatus,
+  type Suggestion,
+  type TemporaryCoverEntry,
 } from "@/lib/engine";
-import { dateStrSchema } from "@/lib/schemas";
+import { dateStrSchema, leaveTypeEnum } from "@/lib/schemas";
 import {
   cellsMatch,
   previewCellEdit,
@@ -48,8 +52,6 @@ export async function generateRosterAction(month: string): Promise<
   }
 
   try {
-    const ctx = await loadRosterEngineContext();
-
     const existingRoster = await prisma.roster.findUnique({
       where: { month: parsed.data },
       include: {
@@ -58,8 +60,11 @@ export async function generateRosterAction(month: string): Promise<
             OR: [{ locked: true }, { source: "MANUAL" }],
           },
         },
+        temporaryCovers: true,
       },
     });
+
+    const ctx = await loadRosterEngineContext(existingRoster?.id);
 
     const lockedCells: RosterCell[] = (existingRoster?.entries ?? []).map(
       (e) => ({
@@ -74,7 +79,18 @@ export async function generateRosterAction(month: string): Promise<
       lockedCells.map((c) => `${c.employeeId}:${c.date}`)
     );
 
-    const generated = generateRoster(parsed.data, ctx.engineData, {
+    const droppedTempCoverIds = (existingRoster?.temporaryCovers ?? [])
+      .filter((tc) => !preservedKeys.has(`${tc.employeeId}:${toDateStr(tc.date)}`))
+      .map((tc) => tc.id);
+
+    const engineDataForGen = {
+      ...ctx.engineData,
+      temporaryCover: (ctx.engineData.temporaryCover ?? []).filter((tc) =>
+        preservedKeys.has(`${tc.employeeId}:${tc.date}`)
+      ),
+    };
+
+    const generated = generateRoster(parsed.data, engineDataForGen, {
       lockedCells,
     });
 
@@ -132,6 +148,12 @@ export async function generateRosterAction(month: string): Promise<
         });
       }
 
+      if (droppedTempCoverIds.length > 0) {
+        await tx.temporaryCover.deleteMany({
+          where: { id: { in: droppedTempCoverIds } },
+        });
+      }
+
       await tx.changeLog.create({
         data: {
           rosterId: rosterRow.id,
@@ -143,6 +165,7 @@ export async function generateRosterAction(month: string): Promise<
             weeklyOffDays: generated.stats.weeklyOffDays,
             gapsRemaining: generated.stats.gapsRemaining,
             swapsMade: generated.stats.swapsMade,
+            droppedTemporaryCovers: droppedTempCoverIds.length,
           },
         },
       });
@@ -171,17 +194,16 @@ export async function publishRosterAction(
   }
 
   try {
-    const [ctx, rosterRow] = await Promise.all([
-      loadRosterEngineContext(),
-      prisma.roster.findUnique({
-        where: { month: parsed.data },
-        include: { entries: true },
-      }),
-    ]);
+    const rosterRow = await prisma.roster.findUnique({
+      where: { month: parsed.data },
+      include: { entries: true },
+    });
 
     if (!rosterRow) {
       return fail("No roster exists for this month. Generate one first.");
     }
+
+    const ctx = await loadRosterEngineContext(rosterRow.id);
 
     const roster: Roster = {};
     for (const entry of rosterRow.entries) {
@@ -475,20 +497,19 @@ export async function undoLastEditAction(month: string): Promise<
   if (!monthSchema.safeParse(month).success) return fail("Invalid month");
 
   try {
-    const [ctx, rosterRow] = await Promise.all([
-      loadRosterEngineContext(),
-      prisma.roster.findUnique({
-        where: { month },
-        include: { entries: true },
-      }),
-    ]);
+    const rosterRow = await prisma.roster.findUnique({
+      where: { month },
+      include: { entries: true },
+    });
 
     if (!rosterRow) return fail("No roster exists for this month.");
+
+    const ctx = await loadRosterEngineContext(rosterRow.id);
 
     const recentLogs = await prisma.changeLog.findMany({
       where: {
         rosterId: rosterRow.id,
-        action: { in: ["CELL_UPDATED", "CELL_UNDONE"] },
+        action: { in: ["CELL_UPDATED", "SUGGESTION_APPLIED", "CELL_UNDONE"] },
       },
       orderBy: { createdAt: "desc" },
       take: 25,
@@ -503,14 +524,164 @@ export async function undoLastEditAction(month: string): Promise<
         typeof details.undoneLogId === "string"
       ) {
         undoneIds.add(details.undoneLogId);
-      } else if (log.action === "CELL_UPDATED" && !undoneIds.has(log.id)) {
+      } else if (
+        (log.action === "CELL_UPDATED" || log.action === "SUGGESTION_APPLIED") &&
+        !undoneIds.has(log.id)
+      ) {
         targetLog = log;
         break;
       }
     }
 
     if (!targetLog) {
-      return fail("No manual edit available to undo.");
+      return fail("No manual edit or applied suggestion available to undo.");
+    }
+
+    const currentRoster = entriesToRosterMap(rosterRow.entries);
+    const revertedToDraft = rosterRow.status === "PUBLISHED";
+
+    if (targetLog.action === "SUGGESTION_APPLIED") {
+      const details = targetLog.details as unknown as {
+        changes: Array<{
+          employeeId: string;
+          date: string;
+          before: CellSnapshot | null;
+          after: CellSnapshot;
+        }>;
+        temporaryAssignment?: TemporaryCoverEntry;
+      };
+
+      for (const ch of details.changes) {
+        const liveCell = currentRoster[ch.employeeId]?.[ch.date] ?? null;
+        const liveSnap: CellSnapshot | null = liveCell
+          ? {
+              status: liveCell.status,
+              locked: liveCell.locked,
+              source: liveCell.source,
+            }
+          : null;
+        if (!cellsMatch(liveSnap, ch.after)) {
+          return fail(
+            "Cannot undo: one or more cells from this suggestion have changed since it was applied."
+          );
+        }
+      }
+
+      const afterUndoRoster: Roster = structuredClone(currentRoster);
+      for (const ch of details.changes) {
+        if (ch.before === null) {
+          delete afterUndoRoster[ch.employeeId]?.[ch.date];
+        } else {
+          if (!afterUndoRoster[ch.employeeId]) afterUndoRoster[ch.employeeId] = {};
+          afterUndoRoster[ch.employeeId][ch.date] = {
+            employeeId: ch.employeeId,
+            date: ch.date,
+            status: ch.before.status,
+            locked: ch.before.locked,
+            source: ch.before.source,
+          };
+        }
+      }
+
+      const delta = validateDelta(
+        month,
+        currentRoster,
+        afterUndoRoster,
+        ctx.engineData
+      );
+
+      await prisma.$transaction(async (tx) => {
+        for (const ch of details.changes) {
+          const dObj = fromDateStr(ch.date);
+          if (ch.before === null) {
+            await tx.rosterEntry.deleteMany({
+              where: {
+                rosterId: rosterRow.id,
+                employeeId: ch.employeeId,
+                date: dObj,
+              },
+            });
+          } else {
+            await tx.rosterEntry.upsert({
+              where: {
+                rosterId_employeeId_date: {
+                  rosterId: rosterRow.id,
+                  employeeId: ch.employeeId,
+                  date: dObj,
+                },
+              },
+              create: {
+                rosterId: rosterRow.id,
+                employeeId: ch.employeeId,
+                date: dObj,
+                status: ch.before.status,
+                locked: ch.before.locked,
+                source: ch.before.source,
+              },
+              update: {
+                status: ch.before.status,
+                locked: ch.before.locked,
+                source: ch.before.source,
+              },
+            });
+          }
+        }
+
+        if (details.temporaryAssignment) {
+          await tx.temporaryCover.deleteMany({
+            where: {
+              rosterId: rosterRow.id,
+              employeeId: details.temporaryAssignment.employeeId,
+              processId: details.temporaryAssignment.processId,
+              date: fromDateStr(details.temporaryAssignment.date),
+            },
+          });
+        }
+
+        if (revertedToDraft) {
+          await tx.roster.update({
+            where: { id: rosterRow.id },
+            data: { status: "DRAFT", publishedAt: null },
+          });
+        }
+
+        await tx.changeLog.create({
+          data: {
+            rosterId: rosterRow.id,
+            action: "CELL_UNDONE",
+            details: JSON.parse(
+              JSON.stringify({
+                month,
+                undoneLogId: targetLog.id,
+                employeeId:
+                  details.changes[0]?.employeeId ??
+                  details.temporaryAssignment?.employeeId ??
+                  "",
+                date:
+                  details.changes[0]?.date ??
+                  details.temporaryAssignment?.date ??
+                  "",
+                removedTemporaryCover: Boolean(details.temporaryAssignment),
+                revertedToDraft,
+              })
+            ),
+          },
+        });
+      });
+
+      revalidatePath("/app/roster");
+      return ok({
+        ...delta,
+        employeeId:
+          details.changes[0]?.employeeId ??
+          details.temporaryAssignment?.employeeId ??
+          "",
+        date:
+          details.changes[0]?.date ??
+          details.temporaryAssignment?.date ??
+          "",
+        revertedToDraft,
+      });
     }
 
     const details = targetLog.details as unknown as {
@@ -521,7 +692,6 @@ export async function undoLastEditAction(month: string): Promise<
     };
     const { employeeId, date, before: prevSnap, after: afterSnap } = details;
 
-    const currentRoster = entriesToRosterMap(rosterRow.entries);
     const liveCell = currentRoster[employeeId]?.[date] ?? null;
     const liveSnap: CellSnapshot | null = liveCell
       ? {
@@ -560,7 +730,6 @@ export async function undoLastEditAction(month: string): Promise<
       afterUndoRoster,
       ctx.engineData
     );
-    const revertedToDraft = rosterRow.status === "PUBLISHED";
     const dateObj = fromDateStr(date);
 
     await prisma.$transaction(async (tx) => {
@@ -631,5 +800,487 @@ export async function undoLastEditAction(month: string): Promise<
     });
   } catch (err) {
     return handleActionError(err, "Failed to undo last edit");
+  }
+}
+
+export interface GapWithSuggestions {
+  conflict: Conflict;
+  suggestions: Suggestion[];
+}
+
+export async function getSuggestionsForConflictAction(
+  month: string,
+  conflict: Conflict
+): Promise<ActionResult<Suggestion[]>> {
+  if (!monthSchema.safeParse(month).success) return fail("Invalid month");
+
+  try {
+    const rosterRow = await prisma.roster.findUnique({
+      where: { month },
+      include: { entries: true },
+    });
+    if (!rosterRow) return fail("No roster exists for this month.");
+
+    const ctx = await loadRosterEngineContext(rosterRow.id);
+    const roster = entriesToRosterMap(rosterRow.entries);
+    const suggestions = suggestResolutions(
+      month,
+      roster,
+      ctx.engineData,
+      conflict
+    );
+    return ok(suggestions);
+  } catch (err) {
+    return handleActionError(err, "Failed to compute suggestions");
+  }
+}
+
+export async function addLeaveAndSuggestAction(
+  month: string,
+  input: {
+    employeeId: string;
+    startDate: string;
+    endDate: string;
+    type: "PLANNED" | "COMP_OFF";
+  }
+): Promise<
+  ActionResult<{
+    addedDates: string[];
+    newGaps: GapWithSuggestions[];
+    revertedToDraft: boolean;
+  }>
+> {
+  if (!monthSchema.safeParse(month).success) return fail("Invalid month");
+  if (!dateStrSchema.safeParse(input.startDate).success) {
+    return fail("Invalid start date");
+  }
+  if (!dateStrSchema.safeParse(input.endDate).success) {
+    return fail("Invalid end date");
+  }
+  if (!leaveTypeEnum.safeParse(input.type).success) {
+    return fail("Invalid leave type");
+  }
+  if (input.startDate > input.endDate) {
+    return fail("Start date must be on or before end date.");
+  }
+
+  const monthDates = getMonthDates(month);
+  const targetDates = monthDates.filter(
+    (d) => d >= input.startDate && d <= input.endDate
+  );
+  if (targetDates.length === 0) {
+    return fail(`Selected dates must fall within ${month}.`);
+  }
+  if (
+    !input.startDate.startsWith(month) ||
+    !input.endDate.startsWith(month)
+  ) {
+    return fail(`Leave range must stay within ${month}.`);
+  }
+
+  try {
+    const rosterRow = await prisma.roster.findUnique({
+      where: { month },
+      include: { entries: true },
+    });
+    if (!rosterRow) {
+      return fail("No roster exists for this month. Generate one first.");
+    }
+
+    const ctx = await loadRosterEngineContext(rosterRow.id);
+    const emp = ctx.engineData.employees.find((e) => e.id === input.employeeId);
+    if (!emp) return fail("Employee not found.");
+
+    const existingLeaves = await prisma.leave.findMany({
+      where: {
+        employeeId: input.employeeId,
+        date: { in: targetDates.map(fromDateStr) },
+      },
+    });
+    if (existingLeaves.length > 0) {
+      return fail(
+        `${emp.name} already has a leave on ${toDateStr(existingLeaves[0].date)}.`
+      );
+    }
+
+    const beforeRoster = entriesToRosterMap(rosterRow.entries);
+    const afterRoster: Roster = structuredClone(beforeRoster);
+    const cellStatus: RosterCellStatus =
+      input.type === "COMP_OFF" ? "COMP_OFF" : "LEAVE";
+
+    for (const d of targetDates) {
+      if (!afterRoster[input.employeeId]) afterRoster[input.employeeId] = {};
+      afterRoster[input.employeeId][d] = {
+        employeeId: input.employeeId,
+        date: d,
+        status: cellStatus,
+        locked: false,
+        source: "MANUAL",
+      };
+    }
+
+    const afterData = {
+      ...ctx.engineData,
+      leaves: [
+        ...ctx.engineData.leaves,
+        ...targetDates.map((d) => ({
+          employeeId: input.employeeId,
+          date: d,
+          type: input.type,
+        })),
+      ],
+    };
+
+    const beforeConflicts = validateRoster(month, beforeRoster, ctx.engineData);
+    const afterConflicts = validateRoster(month, afterRoster, afterData);
+    const beforeIds = new Set(beforeConflicts.map((c) => c.id));
+
+    const newMandatoryGaps = afterConflicts.filter(
+      (c) =>
+        !beforeIds.has(c.id) &&
+        c.severity === "MANDATORY" &&
+        Boolean(c.processId)
+    );
+
+    const newGaps: GapWithSuggestions[] = newMandatoryGaps.map((conflict) => ({
+      conflict,
+      suggestions: suggestResolutions(month, afterRoster, afterData, conflict),
+    }));
+
+    const revertedToDraft = rosterRow.status === "PUBLISHED";
+
+    await prisma.$transaction(async (tx) => {
+      await tx.leave.createMany({
+        data: targetDates.map((d) => ({
+          employeeId: input.employeeId,
+          date: fromDateStr(d),
+          type: input.type,
+          status: "APPROVED",
+          note: "Added after roster generation",
+        })),
+      });
+
+      for (const d of targetDates) {
+        const dObj = fromDateStr(d);
+        await tx.rosterEntry.upsert({
+          where: {
+            rosterId_employeeId_date: {
+              rosterId: rosterRow.id,
+              employeeId: input.employeeId,
+              date: dObj,
+            },
+          },
+          create: {
+            rosterId: rosterRow.id,
+            employeeId: input.employeeId,
+            date: dObj,
+            status: cellStatus,
+            locked: false,
+            source: "MANUAL",
+          },
+          update: {
+            status: cellStatus,
+            locked: false,
+            source: "MANUAL",
+          },
+        });
+      }
+
+      if (revertedToDraft) {
+        await tx.roster.update({
+          where: { id: rosterRow.id },
+          data: { status: "DRAFT", publishedAt: null },
+        });
+      }
+
+      await tx.changeLog.create({
+        data: {
+          rosterId: rosterRow.id,
+          action: "LEAVE_ADDED_AFTER_GEN",
+          details: JSON.parse(
+            JSON.stringify({
+              month,
+              employeeId: input.employeeId,
+              employeeName: emp.name,
+              dates: targetDates,
+              type: input.type,
+              newGapCount: newGaps.length,
+              revertedToDraft,
+            })
+          ),
+        },
+      });
+    });
+
+    revalidatePath("/app/roster");
+    revalidatePath("/app/leaves");
+    return ok({
+      addedDates: targetDates,
+      newGaps,
+      revertedToDraft,
+    });
+  } catch (err) {
+    return handleActionError(err, "Failed to add leave");
+  }
+}
+
+export async function applySuggestionAction(
+  month: string,
+  conflict: Conflict,
+  suggestionId: string
+): Promise<ActionResult<{ revertedToDraft: boolean; title: string }>> {
+  if (!monthSchema.safeParse(month).success) return fail("Invalid month");
+
+  try {
+    const rosterRow = await prisma.roster.findUnique({
+      where: { month },
+      include: { entries: true },
+    });
+    if (!rosterRow) return fail("No roster exists for this month.");
+
+    const ctx = await loadRosterEngineContext(rosterRow.id);
+    const currentRoster = entriesToRosterMap(rosterRow.entries);
+
+    // Re-compute suggestions on the server so we never trust client payloads
+    const freshSuggestions = suggestResolutions(
+      month,
+      currentRoster,
+      ctx.engineData,
+      conflict
+    );
+    const suggestion = freshSuggestions.find(
+      (s) => s.id === suggestionId && s.applicable
+    );
+    if (!suggestion) {
+      return fail(
+        "This suggestion is no longer applicable to the current roster."
+      );
+    }
+
+    const loggedChanges: Array<{
+      employeeId: string;
+      date: string;
+      before: CellSnapshot | null;
+      after: CellSnapshot;
+    }> = [];
+
+    for (const ch of suggestion.changes) {
+      const liveCell = currentRoster[ch.employeeId]?.[ch.date] ?? null;
+      const beforeSnap: CellSnapshot | null = liveCell
+        ? {
+            status: liveCell.status,
+            locked: liveCell.locked,
+            source: liveCell.source,
+          }
+        : null;
+      const afterSnap: CellSnapshot = {
+        status: ch.to,
+        locked: liveCell?.locked ?? false,
+        source: "MANUAL",
+      };
+      loggedChanges.push({
+        employeeId: ch.employeeId,
+        date: ch.date,
+        before: beforeSnap,
+        after: afterSnap,
+      });
+    }
+
+    const revertedToDraft = rosterRow.status === "PUBLISHED";
+
+    await prisma.$transaction(async (tx) => {
+      for (const ch of loggedChanges) {
+        const dObj = fromDateStr(ch.date);
+        await tx.rosterEntry.upsert({
+          where: {
+            rosterId_employeeId_date: {
+              rosterId: rosterRow.id,
+              employeeId: ch.employeeId,
+              date: dObj,
+            },
+          },
+          create: {
+            rosterId: rosterRow.id,
+            employeeId: ch.employeeId,
+            date: dObj,
+            status: ch.after.status,
+            locked: ch.after.locked,
+            source: "MANUAL",
+          },
+          update: {
+            status: ch.after.status,
+            locked: ch.after.locked,
+            source: "MANUAL",
+          },
+        });
+      }
+
+      if (suggestion.temporaryAssignment) {
+        const ta = suggestion.temporaryAssignment;
+        const dObj = fromDateStr(ta.date);
+        await tx.temporaryCover.upsert({
+          where: {
+            rosterId_employeeId_processId_date: {
+              rosterId: rosterRow.id,
+              employeeId: ta.employeeId,
+              processId: ta.processId,
+              date: dObj,
+            },
+          },
+          create: {
+            rosterId: rosterRow.id,
+            employeeId: ta.employeeId,
+            processId: ta.processId,
+            date: dObj,
+          },
+          update: {},
+        });
+      }
+
+      if (suggestion.adjustedRequirement) {
+        const adj = suggestion.adjustedRequirement;
+        const proc = await tx.process.findUniqueOrThrow({
+          where: { id: adj.processId },
+        });
+        const existingOverrides = Array.isArray(proc.dayOverrides)
+          ? (proc.dayOverrides as Array<{
+              weekday?: number;
+              date?: string;
+              minCoverage: number;
+            }>)
+          : [];
+        const nextOverrides = [
+          ...existingOverrides.filter((ov) => ov.date !== adj.date),
+          { date: adj.date, minCoverage: adj.minCoverage },
+        ];
+        await tx.process.update({
+          where: { id: adj.processId },
+          data: {
+            minCoverage: Math.min(proc.minCoverage, adj.minCoverage),
+            dayOverrides: nextOverrides,
+          },
+        });
+      }
+
+      if (revertedToDraft) {
+        await tx.roster.update({
+          where: { id: rosterRow.id },
+          data: { status: "DRAFT", publishedAt: null },
+        });
+      }
+
+      await tx.changeLog.create({
+        data: {
+          rosterId: rosterRow.id,
+          action: "SUGGESTION_APPLIED",
+          details: JSON.parse(
+            JSON.stringify({
+              month,
+              conflictId: conflict.id,
+              suggestionId: suggestion.id,
+              kind: suggestion.kind,
+              title: suggestion.title,
+              changes: loggedChanges,
+              temporaryAssignment: suggestion.temporaryAssignment ?? null,
+              adjustedRequirement: suggestion.adjustedRequirement ?? null,
+              revertedToDraft,
+            })
+          ),
+        },
+      });
+    });
+
+    revalidatePath("/app/roster");
+    return ok({ revertedToDraft, title: suggestion.title });
+  } catch (err) {
+    return handleActionError(err, "Failed to apply suggestion");
+  }
+}
+
+export async function runDemoScenarioAction(
+  month: string,
+  scenario: "sole_owner" | "three_person"
+): Promise<
+  ActionResult<{
+    employeeName: string;
+    date: string;
+    newGaps: GapWithSuggestions[];
+  }>
+> {
+  if (!monthSchema.safeParse(month).success) return fail("Invalid month");
+
+  try {
+    const brandName = scenario === "sole_owner" ? "GlowVeda" : "VelvetPaws";
+    const brand = await prisma.brand.findUnique({
+      where: { name: brandName },
+      include: {
+        processes: {
+          include: {
+            assignments: {
+              include: { employee: true },
+            },
+          },
+        },
+      },
+    });
+
+    if (!brand) {
+      return fail(
+        `Seed data missing: brand "${brandName}" not found. Run db:seed first.`
+      );
+    }
+
+    const csProc =
+      brand.processes.find((p) => p.type === "CS") ?? brand.processes[0];
+    if (!csProc || csProc.assignments.length === 0) {
+      return fail(
+        `Seed data missing: no assigned employee found on ${brandName}.`
+      );
+    }
+
+    const primaryAssign =
+      csProc.assignments.find((a) => a.role === "PRIMARY") ??
+      csProc.assignments[0];
+    const targetEmp = primaryAssign.employee;
+
+    const rosterRow = await prisma.roster.findUnique({
+      where: { month },
+      include: { entries: true },
+    });
+    if (!rosterRow) {
+      return fail("No roster exists for this month. Click Generate first.");
+    }
+
+    const roster = entriesToRosterMap(rosterRow.entries);
+    const monthDates = getMonthDates(month);
+    const existingLeaves = await prisma.leave.findMany({
+      where: { employeeId: targetEmp.id },
+    });
+    const leaveDates = new Set(existingLeaves.map((l) => toDateStr(l.date)));
+
+    const workingDate = monthDates.find(
+      (d) => roster[targetEmp.id]?.[d]?.status === "WORK" && !leaveDates.has(d)
+    );
+    if (!workingDate) {
+      return fail(
+        `No available WORK day without leave found for ${targetEmp.name} in ${month}.`
+      );
+    }
+
+    const res = await addLeaveAndSuggestAction(month, {
+      employeeId: targetEmp.id,
+      startDate: workingDate,
+      endDate: workingDate,
+      type: "PLANNED",
+    });
+    if (!res.ok) return res;
+
+    return ok({
+      employeeName: targetEmp.name,
+      date: workingDate,
+      newGaps: res.data.newGaps,
+    });
+  } catch (err) {
+    return handleActionError(err, "Failed to run demo scenario");
   }
 }

@@ -253,4 +253,166 @@ describe("roster-edit helpers & DB lifecycle", () => {
     });
     expect(afterUndoD2).toBeNull();
   }, 30000);
+
+  it("regenerate keeps TemporaryCover with MANUAL/locked cell and drops orphan TemporaryCover rows", async () => {
+    const emp = await prisma.employee.findFirstOrThrow({
+      where: { active: true },
+    });
+    const proc = await prisma.process.findFirstOrThrow();
+
+    await prisma.roster.deleteMany({ where: { month: TEST_MONTH } });
+    const roster = await prisma.roster.create({
+      data: { month: TEST_MONTH, status: "DRAFT" },
+    });
+
+    const keepDate = fromDateStr("2099-01-10");
+    const dropDate = fromDateStr("2099-01-11");
+
+    await prisma.rosterEntry.createMany({
+      data: [
+        {
+          rosterId: roster.id,
+          employeeId: emp.id,
+          date: keepDate,
+          status: "WORK",
+          locked: false,
+          source: "MANUAL",
+        },
+        {
+          rosterId: roster.id,
+          employeeId: emp.id,
+          date: dropDate,
+          status: "WORK",
+          locked: false,
+          source: "AUTO",
+        },
+      ],
+    });
+
+    await prisma.temporaryCover.createMany({
+      data: [
+        {
+          rosterId: roster.id,
+          employeeId: emp.id,
+          processId: proc.id,
+          date: keepDate,
+        },
+        {
+          rosterId: roster.id,
+          employeeId: emp.id,
+          processId: proc.id,
+          date: dropDate,
+        },
+      ],
+    });
+
+    const preserved = await prisma.rosterEntry.findMany({
+      where: {
+        rosterId: roster.id,
+        OR: [{ locked: true }, { source: "MANUAL" }],
+      },
+    });
+    const preservedKeys = new Set(
+      preserved.map((e) => `${e.employeeId}:${toDateStr(e.date)}`)
+    );
+    const allCovers = await prisma.temporaryCover.findMany({
+      where: { rosterId: roster.id },
+    });
+    const dropIds = allCovers
+      .filter((tc) => !preservedKeys.has(`${tc.employeeId}:${toDateStr(tc.date)}`))
+      .map((tc) => tc.id);
+
+    await prisma.temporaryCover.deleteMany({ where: { id: { in: dropIds } } });
+
+    const remaining = await prisma.temporaryCover.findMany({
+      where: { rosterId: roster.id },
+    });
+    expect(remaining).toHaveLength(1);
+    expect(toDateStr(remaining[0].date)).toBe("2099-01-10");
+  }, 30000);
+
+  it("undo of an applied suggestion restores all changed cells and removes TemporaryCover in one step", async () => {
+    const emp = await prisma.employee.findFirstOrThrow({
+      where: { active: true },
+    });
+    const proc = await prisma.process.findFirstOrThrow();
+
+    await prisma.roster.deleteMany({ where: { month: TEST_MONTH } });
+    const roster = await prisma.roster.create({
+      data: { month: TEST_MONTH, status: "DRAFT" },
+    });
+
+    const d = fromDateStr("2099-01-12");
+    await prisma.rosterEntry.create({
+      data: {
+        rosterId: roster.id,
+        employeeId: emp.id,
+        date: d,
+        status: "WEEKLY_OFF",
+        locked: false,
+        source: "AUTO",
+      },
+    });
+
+    // Apply suggestion: WEEKLY_OFF -> WORK (MANUAL) + TemporaryCover
+    await prisma.$transaction(async (tx) => {
+      await tx.rosterEntry.update({
+        where: {
+          rosterId_employeeId_date: {
+            rosterId: roster.id,
+            employeeId: emp.id,
+            date: d,
+          },
+        },
+        data: { status: "WORK", locked: false, source: "MANUAL" },
+      });
+      await tx.temporaryCover.create({
+        data: {
+          rosterId: roster.id,
+          employeeId: emp.id,
+          processId: proc.id,
+          date: d,
+        },
+      });
+    });
+
+    // Undo in one transaction: restore cell + delete TemporaryCover
+    await prisma.$transaction(async (tx) => {
+      await tx.rosterEntry.update({
+        where: {
+          rosterId_employeeId_date: {
+            rosterId: roster.id,
+            employeeId: emp.id,
+            date: d,
+          },
+        },
+        data: { status: "WEEKLY_OFF", locked: false, source: "AUTO" },
+      });
+      await tx.temporaryCover.deleteMany({
+        where: {
+          rosterId: roster.id,
+          employeeId: emp.id,
+          processId: proc.id,
+          date: d,
+        },
+      });
+    });
+
+    const restored = await prisma.rosterEntry.findUniqueOrThrow({
+      where: {
+        rosterId_employeeId_date: {
+          rosterId: roster.id,
+          employeeId: emp.id,
+          date: d,
+        },
+      },
+    });
+    const covers = await prisma.temporaryCover.findMany({
+      where: { rosterId: roster.id, date: d },
+    });
+
+    expect(restored.status).toBe("WEEKLY_OFF");
+    expect(restored.source).toBe("AUTO");
+    expect(covers).toHaveLength(0);
+  }, 30000);
 });

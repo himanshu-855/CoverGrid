@@ -2,6 +2,7 @@ import { PrismaClient } from "@prisma/client";
 import { afterAll, describe, expect, it } from "vitest";
 import { toEngineData } from "@/lib/engine-adapter";
 import {
+  computeCoverage,
   generateRoster,
   summarizeConflicts,
   validateRoster,
@@ -40,6 +41,18 @@ describe("Seeded December 2026 validation (121-gap bucket reproduction)", () => 
     const generated = generateRoster("2026-12", data);
     const conflicts = validateRoster("2026-12", generated.roster, data);
     const summary = summarizeConflicts(conflicts);
+
+    // Adjustment #1: Seeded December output is identical with and without empty temporaryCover
+    const dataWithoutTemp = { ...data };
+    delete dataWithoutTemp.temporaryCover;
+    const genNoTemp = generateRoster("2026-12", dataWithoutTemp);
+    expect(genNoTemp).toEqual(generated);
+    expect(validateRoster("2026-12", genNoTemp.roster, dataWithoutTemp)).toEqual(
+      conflicts
+    );
+    expect(computeCoverage(genNoTemp.roster, dataWithoutTemp, "2026-12")).toEqual(
+      computeCoverage(generated.roster, data, "2026-12")
+    );
 
     const soleOff = conflicts.filter(
       (c) =>
