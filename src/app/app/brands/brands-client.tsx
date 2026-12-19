@@ -1,8 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { Building2, ChevronDown, ChevronRight, Plus } from "lucide-react";
 import { toast } from "sonner";
+import { PageHeader } from "@/components/page-header";
+import { EmptyState } from "@/components/empty-state";
+import { DatePicker } from "@/components/date-picker";
+import { cn } from "@/lib/utils";
+import {
+  calendarTypeBadgeClass,
+  calendarTypeShortLabel,
+} from "@/lib/ui-badges";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -292,172 +300,221 @@ export function BrandsClient({ pods }: { pods: PodGroup[] }) {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Brands &amp; Processes
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Configure D2C brands by pod, their operating processes, calendars,
-            and day overrides.
-          </p>
-        </div>
-        <Button onClick={() => openAddBrand()} disabled={pods.length === 0}>
-          Add Brand
-        </Button>
-      </div>
+      <PageHeader
+        eyebrow="Operations"
+        title="Brands & Processes"
+        description="Configure D2C brands by pod, their operating processes, calendars, and day overrides."
+        action={
+          <Button onClick={() => openAddBrand()} disabled={pods.length === 0}>
+            <Plus className="mr-1.5 h-4 w-4" />
+            Add Brand
+          </Button>
+        }
+      />
 
       {pods.length === 0 ? (
-        <div className="rounded-md border p-8 text-center text-sm text-muted-foreground">
-          Create a pod first before adding brands.
-        </div>
+        <EmptyState
+          icon={Building2}
+          message="Create a pod first before adding brands."
+        />
       ) : (
         <div className="space-y-6">
           {pods.map((pod) => (
-            <Card key={pod.id}>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
-                <CardTitle className="text-lg">
-                  {pod.name}{" "}
-                  <span className="text-sm font-normal text-muted-foreground">
-                    ({pod.brands.length} brands)
+            <Card
+              key={pod.id}
+              className="rounded-[4px] border border-border bg-card shadow-none"
+            >
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 border-b border-border pb-3">
+                <div className="flex items-center gap-3">
+                  <CardTitle className="text-lg font-bold tracking-tight">
+                    {pod.name}
+                  </CardTitle>
+                  <span className="text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                    {pod.brands.length} brands
                   </span>
-                </CardTitle>
+                </div>
                 <Button
                   size="sm"
                   variant="outline"
                   onClick={() => openAddBrand(pod.id)}
                 >
-                  Add Brand to {pod.name}
+                  <Plus className="mr-1 h-3.5 w-3.5" />
+                  Add Brand
                 </Button>
               </CardHeader>
-              <CardContent className="space-y-3">
+              <CardContent className="pt-4">
                 {pod.brands.length === 0 ? (
                   <p className="text-sm text-muted-foreground">
                     No brands in this pod yet.
                   </p>
                 ) : (
-                  pod.brands.map((brand) => {
-                    const isExpanded = Boolean(expandedBrands[brand.id]);
-                    const resourceLabel =
-                      brand.distinctEmployeeCount === 0
-                        ? "unassigned"
-                        : brand.distinctEmployeeCount === 1
-                          ? "single-resource"
-                          : "multi-resource";
-                    const resourceVariant =
-                      brand.distinctEmployeeCount === 1
-                        ? "secondary"
-                        : brand.distinctEmployeeCount > 1
-                          ? "default"
-                          : "outline";
+                  <div className="grid gap-3 md:grid-cols-2">
+                    {pod.brands.map((brand) => {
+                      const isExpanded = Boolean(expandedBrands[brand.id]);
+                      const resourceLabel =
+                        brand.distinctEmployeeCount === 0
+                          ? "unassigned"
+                          : brand.distinctEmployeeCount === 1
+                            ? "single-resource"
+                            : "multi-resource";
+                      const resourceClass =
+                        brand.distinctEmployeeCount === 0
+                          ? "border-[#c1121f]/30 bg-[#c1121f]/10 text-[#c1121f]"
+                          : brand.distinctEmployeeCount === 1
+                            ? "border-[#f59e0b]/40 bg-[#f59e0b]/15 text-[#92400e]"
+                            : "border-[#14532d]/20 bg-[#85fc83]/45 text-[#14532d]";
 
-                    return (
-                      <div key={brand.id} className="rounded-md border">
-                        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-                          <div className="flex items-center gap-2">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-xs"
-                              onClick={() => toggleExpand(brand.id)}
-                              aria-label={
-                                isExpanded
-                                  ? `Collapse ${brand.name}`
-                                  : `Expand ${brand.name}`
-                              }
-                            >
-                              {isExpanded ? (
-                                <ChevronDown className="h-4 w-4" />
-                              ) : (
-                                <ChevronRight className="h-4 w-4" />
+                      return (
+                        <div
+                          key={brand.id}
+                          className={cn(
+                            "rounded-[4px] border border-border bg-background/50",
+                            isExpanded && "md:col-span-2"
+                          )}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                onClick={() => toggleExpand(brand.id)}
+                                aria-label={
+                                  isExpanded
+                                    ? `Collapse ${brand.name}`
+                                    : `Expand ${brand.name}`
+                                }
+                              >
+                                {isExpanded ? (
+                                  <ChevronDown className="h-4 w-4" />
+                                ) : (
+                                  <ChevronRight className="h-4 w-4" />
+                                )}
+                              </Button>
+                              <button
+                                type="button"
+                                onClick={() => toggleExpand(brand.id)}
+                                className="text-left text-base font-bold tracking-tight hover:underline"
+                              >
+                                {brand.name}
+                              </button>
+                              <Badge variant="outline" className={resourceClass}>
+                                {resourceLabel}
+                              </Badge>
+                              {!brand.active && (
+                                <Badge variant="outline">Inactive</Badge>
                               )}
-                            </Button>
-                            <button
-                              type="button"
-                              onClick={() => toggleExpand(brand.id)}
-                              className="text-left font-medium hover:underline"
-                            >
-                              {brand.name}
-                            </button>
-                            <Badge variant={resourceVariant}>
-                              {resourceLabel}
-                            </Badge>
-                            {!brand.active && (
-                              <Badge variant="outline">Inactive</Badge>
-                            )}
-                            <span className="text-xs text-muted-foreground">
-                              {brand.processes.length} process(es)
-                            </span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => openAddProcess(brand)}
+                              >
+                                Add Process
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => openEditBrand(brand)}
+                              >
+                                Edit
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="destructive"
+                                onClick={() => setDeletingBrand(brand)}
+                              >
+                                Delete
+                              </Button>
+                            </div>
                           </div>
-                          <div className="flex items-center gap-2">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => openAddProcess(brand)}
-                            >
-                              Add Process
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => openEditBrand(brand)}
-                            >
-                              Edit
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="destructive"
-                              onClick={() => setDeletingBrand(brand)}
-                            >
-                              Delete
-                            </Button>
-                          </div>
-                        </div>
 
-                        {isExpanded && (
-                          <div className="border-t bg-muted/20 p-3">
+                          {/* Coverage requirement chips */}
+                          <div className="flex flex-wrap items-center gap-1.5 border-t border-border/60 bg-card px-4 py-2">
                             {brand.processes.length === 0 ? (
-                              <p className="py-2 text-sm text-muted-foreground">
-                                No processes configured for this brand.
-                              </p>
+                              <span className="text-xs text-muted-foreground">
+                                No processes configured
+                              </span>
                             ) : (
-                              <Table>
-                                <TableHeader>
-                                  <TableRow>
-                                    <TableHead>Process</TableHead>
-                                    <TableHead>Calendar</TableHead>
-                                    <TableHead className="text-right">
-                                      Min Coverage
-                                    </TableHead>
-                                    <TableHead>Day Overrides</TableHead>
-                                    <TableHead>Assignees</TableHead>
-                                    <TableHead className="text-right">
-                                      Actions
-                                    </TableHead>
-                                  </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                  {brand.processes.map((proc) => (
-                                    <TableRow key={proc.id}>
-                                      <TableCell className="font-medium">
-                                        {proc.type}
-                                        {proc.name ? ` (${proc.name})` : ""}
-                                      </TableCell>
-                                      <TableCell className="text-xs font-mono">
-                                        {proc.calendarType}
-                                      </TableCell>
-                                      <TableCell className="text-right">
-                                        {proc.minCoverage}
-                                      </TableCell>
-                                      <TableCell className="text-xs">
-                                        {proc.dayOverrides.length === 0 ? (
-                                          <span className="text-muted-foreground">
-                                            None
-                                          </span>
-                                        ) : (
-                                          proc.dayOverrides
-                                            .map((ov) =>
-                                              ov.date
+                              brand.processes.map((proc) => (
+                                <span
+                                  key={proc.id}
+                                  className="inline-flex items-center gap-1.5 rounded-[4px] border border-border bg-background px-2 py-0.5 text-xs"
+                                >
+                                  <span className="font-semibold">
+                                    {proc.type}
+                                  </span>
+                                  <span
+                                    className={`rounded-[2px] border px-1 py-0 text-[10px] font-medium ${calendarTypeBadgeClass(proc.calendarType)}`}
+                                  >
+                                    {calendarTypeShortLabel(proc.calendarType)}
+                                  </span>
+                                  <span className="font-mono text-[11px] text-muted-foreground">
+                                    min {proc.minCoverage}
+                                    {proc.dayOverrides.length > 0
+                                      ? ` (+${proc.dayOverrides.length})`
+                                      : ""}
+                                  </span>
+                                </span>
+                              ))
+                            )}
+                          </div>
+
+                          {isExpanded && (
+                            <div
+                              data-lenis-prevent
+                              className="overflow-auto border-t border-border bg-card p-3"
+                            >
+                              {brand.processes.length === 0 ? (
+                                <p className="py-2 text-sm text-muted-foreground">
+                                  No processes configured for this brand.
+                                </p>
+                              ) : (
+                                <Table>
+                                  <TableHeader className="bg-muted">
+                                    <TableRow className="hover:bg-muted">
+                                      <TableHead>Process</TableHead>
+                                      <TableHead>Calendar</TableHead>
+                                      <TableHead className="text-right">
+                                        Min Coverage
+                                      </TableHead>
+                                      <TableHead>Day Overrides</TableHead>
+                                      <TableHead>Assignees</TableHead>
+                                      <TableHead className="text-right">
+                                        Actions
+                                      </TableHead>
+                                    </TableRow>
+                                  </TableHeader>
+                                  <TableBody>
+                                    {brand.processes.map((proc) => (
+                                      <TableRow key={proc.id}>
+                                        <TableCell className="font-medium">
+                                          {proc.type}
+                                          {proc.name ? ` (${proc.name})` : ""}
+                                        </TableCell>
+                                        <TableCell className="text-xs font-mono">
+                                          <Badge
+                                            variant="outline"
+                                            className={calendarTypeBadgeClass(
+                                              proc.calendarType
+                                            )}
+                                          >
+                                            {proc.calendarType}
+                                          </Badge>
+                                        </TableCell>
+                                        <TableCell className="text-right font-mono tabular-nums">
+                                          {proc.minCoverage}
+                                        </TableCell>
+                                        <TableCell className="text-xs">
+                                          {proc.dayOverrides.length === 0 ? (
+                                            <span className="text-muted-foreground">
+                                              None
+                                            </span>
+                                          ) : (
+                                            proc.dayOverrides
+                                              .map((ov) =>
+                                                ov.date
                                                 ? `${ov.date}: ${ov.minCoverage}`
                                                 : `${
                                                     WEEKDAY_NAMES[
@@ -516,7 +573,8 @@ export function BrandsClient({ pods }: { pods: PodGroup[] }) {
                         )}
                       </div>
                     );
-                  })
+                  })}
+                  </div>
                 )}
               </CardContent>
             </Card>
@@ -770,14 +828,13 @@ export function BrandsClient({ pods }: { pods: PodGroup[] }) {
                           </SelectContent>
                         </Select>
                       ) : (
-                        <Input
-                          type="date"
+                        <DatePicker
                           className="w-40"
                           value={ov.date}
-                          onChange={(e) =>
-                            updateOverrideRow(idx, { date: e.target.value })
+                          onChange={(val) =>
+                            updateOverrideRow(idx, { date: val })
                           }
-                          required
+                          aria-label="Override date"
                         />
                       )}
 

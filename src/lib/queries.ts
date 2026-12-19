@@ -462,3 +462,235 @@ export async function getRosterPageData(month: string) {
     summary,
   };
 }
+
+export interface DashboardData {
+  hasRoster: boolean;
+  latestMonth: string | null;
+  latestStatus: "DRAFT" | "PUBLISHED" | null;
+  stats: {
+    activeEmployees: number;
+    brands: number;
+    singleResourceBrands: number;
+    processes: number;
+    mandatoryConflicts: number;
+    coveragePct: number;
+  };
+  needsAttention: Array<{
+    processId: string;
+    brandName: string;
+    processType: string;
+    processName: string | null;
+    gapCount: number;
+    cause: string | null;
+  }>;
+  podOverview: Array<{
+    id: string;
+    name: string;
+    leadName: string | null;
+    headcount: number;
+    brandCount: number;
+    gapCount: number;
+  }>;
+  calendarBreakdown: {
+    ALL_365: number;
+    EXCEPT_HOLIDAYS: number;
+    EXCEPT_SUN_AND_HOLIDAYS: number;
+    total: number;
+  };
+}
+
+export async function getDashboardData(): Promise<DashboardData> {
+  const [
+    pods,
+    brands,
+    employees,
+    processes,
+    assignments,
+    leaves,
+    holidays,
+    latestRoster,
+  ] = await Promise.all([
+    prisma.pod.findMany({
+      orderBy: { name: "asc" },
+      select: {
+        id: true,
+        name: true,
+        leadId: true,
+        lead: { select: { name: true } },
+      },
+    }),
+    prisma.brand.findMany({
+      where: { active: true },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, podId: true },
+    }),
+    prisma.employee.findMany({
+      orderBy: [{ pod: { name: "asc" } }, { name: "asc" }],
+    }),
+    prisma.process.findMany({
+      orderBy: [{ brand: { name: "asc" } }, { type: "asc" }],
+    }),
+    prisma.assignment.findMany(),
+    prisma.leave.findMany(),
+    prisma.holiday.findMany({ orderBy: { date: "asc" } }),
+    prisma.roster.findFirst({
+      orderBy: { month: "desc" },
+      include: {
+        entries: true,
+        temporaryCovers: true,
+      },
+    }),
+  ]);
+
+  if (!latestRoster) {
+    return {
+      hasRoster: false,
+      latestMonth: null,
+      latestStatus: null,
+      stats: {
+        activeEmployees: 0,
+        brands: 0,
+        singleResourceBrands: 0,
+        processes: 0,
+        mandatoryConflicts: 0,
+        coveragePct: 0,
+      },
+      needsAttention: [],
+      podOverview: [],
+      calendarBreakdown: {
+        ALL_365: 0,
+        EXCEPT_HOLIDAYS: 0,
+        EXCEPT_SUN_AND_HOLIDAYS: 0,
+        total: 0,
+      },
+    };
+  }
+
+  const engineData = toEngineData({
+    employees,
+    processes,
+    assignments,
+    leaves,
+    holidays,
+    temporaryCovers: latestRoster.temporaryCovers,
+  });
+
+  const roster: Roster = {};
+  for (const entry of latestRoster.entries) {
+    const dateStr = toDateStr(entry.date);
+    if (!roster[entry.employeeId]) {
+      roster[entry.employeeId] = {};
+    }
+    roster[entry.employeeId][dateStr] = {
+      employeeId: entry.employeeId,
+      date: dateStr,
+      status: entry.status,
+      locked: entry.locked,
+      source: entry.source,
+    };
+  }
+
+  // Run validateRoster & computeCoverage once for the latest roster
+  const conflicts = validateRoster(latestRoster.month, roster, engineData);
+  const coverage = computeCoverage(roster, engineData, latestRoster.month);
+  const summary = summarizeConflicts(conflicts);
+
+  const openCoverage = coverage.filter((c) => c.demand > 0);
+  const coveredCount = openCoverage.filter((c) => c.status !== "GAP").length;
+  const coveragePct =
+    openCoverage.length === 0
+      ? 100
+      : Math.round((coveredCount / openCoverage.length) * 100);
+
+  const brandById = new Map(brands.map((b) => [b.id, b]));
+  const processById = new Map(processes.map((p) => [p.id, p]));
+  const activeEmpIds = new Set(
+    employees.filter((e) => e.active).map((e) => e.id)
+  );
+
+  // Single-resource brand share
+  const employeesByBrand = new Map<string, Set<string>>();
+  for (const a of assignments) {
+    if (!activeEmpIds.has(a.employeeId)) continue;
+    const proc = processById.get(a.processId);
+    if (!proc) continue;
+    let set = employeesByBrand.get(proc.brandId);
+    if (!set) {
+      set = new Set<string>();
+      employeesByBrand.set(proc.brandId, set);
+    }
+    set.add(a.employeeId);
+  }
+  const singleResourceBrands = brands.filter(
+    (b) => (employeesByBrand.get(b.id)?.size ?? 0) === 1
+  ).length;
+
+  // Top 5 processes by gap count
+  const needsAttention = [...summary.byProcess]
+    .sort((a, b) => b.gapDates.length - a.gapDates.length)
+    .slice(0, 5)
+    .map((g) => {
+      const proc = processById.get(g.processId);
+      const brand = proc ? brandById.get(proc.brandId) : undefined;
+      return {
+        processId: g.processId,
+        brandName: brand?.name ?? "Unknown",
+        processType: proc?.type ?? "OTHER",
+        processName: proc?.name ?? null,
+        gapCount: g.gapDates.length,
+        cause: g.cause ?? null,
+      };
+    });
+
+  // Gap count per pod
+  const gapsByPod = new Map<string, number>();
+  for (const g of summary.byProcess) {
+    const proc = processById.get(g.processId);
+    const brand = proc ? brandById.get(proc.brandId) : undefined;
+    if (!brand) continue;
+    gapsByPod.set(
+      brand.podId,
+      (gapsByPod.get(brand.podId) ?? 0) + g.gapDates.length
+    );
+  }
+
+  const podOverview = pods.map((pod) => ({
+    id: pod.id,
+    name: pod.name,
+    leadName: pod.lead?.name ?? null,
+    headcount: employees.filter((e) => e.active && e.podId === pod.id).length,
+    brandCount: brands.filter((b) => b.podId === pod.id).length,
+    gapCount: gapsByPod.get(pod.id) ?? 0,
+  }));
+
+  let all365 = 0;
+  let exceptHolidays = 0;
+  let exceptSunAndHolidays = 0;
+  for (const p of processes) {
+    if (p.calendarType === "ALL_365") all365 += 1;
+    else if (p.calendarType === "EXCEPT_HOLIDAYS") exceptHolidays += 1;
+    else exceptSunAndHolidays += 1;
+  }
+
+  return {
+    hasRoster: true,
+    latestMonth: latestRoster.month,
+    latestStatus: latestRoster.status,
+    stats: {
+      activeEmployees: activeEmpIds.size,
+      brands: brands.length,
+      singleResourceBrands,
+      processes: processes.length,
+      mandatoryConflicts: summary.bySeverity.MANDATORY,
+      coveragePct,
+    },
+    needsAttention,
+    podOverview,
+    calendarBreakdown: {
+      ALL_365: all365,
+      EXCEPT_HOLIDAYS: exceptHolidays,
+      EXCEPT_SUN_AND_HOLIDAYS: exceptSunAndHolidays,
+      total: processes.length,
+    },
+  };
+}

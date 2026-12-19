@@ -1,7 +1,12 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { PlaneTakeoff, Plus } from "lucide-react";
 import { toast } from "sonner";
+import { PageHeader } from "@/components/page-header";
+import { EmptyState } from "@/components/empty-state";
+import { DatePicker } from "@/components/date-picker";
+import { MonthPicker } from "@/components/month-picker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -174,22 +179,17 @@ export function LeavesClient({
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Leaves</h1>
-          <p className="text-sm text-muted-foreground">
-            Manage planned leaves and comp-offs. Only{" "}
-            <span className="font-medium text-foreground">APPROVED</span>{" "}
-            leaves affect the roster;{" "}
-            <span className="font-medium text-foreground">PENDING</span> and{" "}
-            <span className="font-medium text-foreground">REJECTED</span> do
-            not.
-          </p>
-        </div>
-        <Button onClick={openAdd} disabled={employees.length === 0}>
-          Add Leave
-        </Button>
-      </div>
+      <PageHeader
+        eyebrow="Operations"
+        title="Leaves"
+        description="Manage planned leaves and comp-offs. Only APPROVED leaves affect the roster; PENDING and REJECTED do not."
+        action={
+          <Button onClick={openAdd} disabled={employees.length === 0}>
+            <Plus className="mr-1.5 h-4 w-4" />
+            Add Leave
+          </Button>
+        }
+      />
 
       <div className="flex flex-wrap items-center gap-3">
         <div className="w-56">
@@ -197,7 +197,7 @@ export function LeavesClient({
             value={employeeFilter}
             onValueChange={(val) => setEmployeeFilter(val ?? "__all__")}
           >
-            <SelectTrigger className="w-full">
+            <SelectTrigger className="w-full bg-card">
               <SelectValue>{empFilterLabel}</SelectValue>
             </SelectTrigger>
             <SelectContent>
@@ -211,12 +211,13 @@ export function LeavesClient({
           </Select>
         </div>
 
-        <Input
-          type="month"
+        <MonthPicker
           aria-label="Filter by month"
-          className="w-44"
+          className="w-48"
+          allowClear
+          placeholder="All months"
           value={monthFilter}
-          onChange={(e) => setMonthFilter(e.target.value)}
+          onChange={setMonthFilter}
         />
 
         <div className="w-44">
@@ -224,7 +225,7 @@ export function LeavesClient({
             value={typeFilter}
             onValueChange={(val) => setTypeFilter(val ?? "__all__")}
           >
-            <SelectTrigger className="w-full">
+            <SelectTrigger className="w-full bg-card">
               <SelectValue>
                 {typeFilter === "__all__" ? "All Types" : typeFilter}
               </SelectValue>
@@ -254,31 +255,56 @@ export function LeavesClient({
         )}
       </div>
 
-      <div className="rounded-md border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Date</TableHead>
-              <TableHead>Employee</TableHead>
-              <TableHead>Pod</TableHead>
-              <TableHead>Type</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Note</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {filtered.length === 0 ? (
-              <TableRow>
-                <TableCell
-                  colSpan={7}
-                  className="py-8 text-center text-muted-foreground"
-                >
-                  No leaves match the current filters.
-                </TableCell>
+      {filtered.length === 0 ? (
+        <EmptyState
+          icon={PlaneTakeoff}
+          message={
+            leaves.length === 0
+              ? "No leave records yet."
+              : "No leaves match the current filters."
+          }
+          action={
+            leaves.length === 0 ? (
+              <Button onClick={openAdd} disabled={employees.length === 0}>
+                <Plus className="mr-1.5 h-4 w-4" />
+                Add Leave
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <div
+          data-lenis-prevent
+          className="max-h-[70vh] overflow-auto rounded-[4px] border border-border bg-card"
+        >
+          <Table>
+            <TableHeader className="sticky top-0 z-10 bg-muted">
+              <TableRow className="hover:bg-muted">
+                <TableHead className="text-[11px] font-semibold uppercase tracking-[0.08em]">
+                  Date
+                </TableHead>
+                <TableHead className="text-[11px] font-semibold uppercase tracking-[0.08em]">
+                  Employee
+                </TableHead>
+                <TableHead className="text-[11px] font-semibold uppercase tracking-[0.08em]">
+                  Pod
+                </TableHead>
+                <TableHead className="text-[11px] font-semibold uppercase tracking-[0.08em]">
+                  Type
+                </TableHead>
+                <TableHead className="text-[11px] font-semibold uppercase tracking-[0.08em]">
+                  Status
+                </TableHead>
+                <TableHead className="text-[11px] font-semibold uppercase tracking-[0.08em]">
+                  Note
+                </TableHead>
+                <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.08em]">
+                  Actions
+                </TableHead>
               </TableRow>
-            ) : (
-              filtered.map((leave) => (
+            </TableHeader>
+            <TableBody>
+              {filtered.map((leave) => (
                 <TableRow key={leave.id}>
                   <TableCell className="font-mono text-sm">
                     {leave.date}
@@ -330,11 +356,11 @@ export function LeavesClient({
                     </div>
                   </TableCell>
                 </TableRow>
-              ))
-            )}
+              ))}
           </TableBody>
         </Table>
-      </div>
+        </div>
+      )}
 
       {/* Add / Edit Leave Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
@@ -366,12 +392,12 @@ export function LeavesClient({
             </div>
             <div className="space-y-2">
               <Label htmlFor="leave-date">Date</Label>
-              <Input
+              <DatePicker
                 id="leave-date"
-                type="date"
+                className="w-full"
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
-                required
+                onChange={setDate}
+                aria-label="Leave date"
               />
             </div>
             <div className="grid grid-cols-2 gap-3">

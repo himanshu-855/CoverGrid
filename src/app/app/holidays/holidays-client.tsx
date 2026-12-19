@@ -1,7 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { CalendarOff, Plus } from "lucide-react";
 import { toast } from "sonner";
+import { PageHeader } from "@/components/page-header";
+import { EmptyState } from "@/components/empty-state";
+import { DatePicker } from "@/components/date-picker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -89,42 +93,56 @@ export function HolidaysClient({ holidays }: { holidays: HolidayItem[] }) {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Holidays</h1>
-          <p className="text-sm text-muted-foreground">
-            Public holidays used by EXCEPT_HOLIDAYS and EXCEPT_SUN_AND_HOLIDAYS
-            process calendars.
-          </p>
-        </div>
-        <Button onClick={openAdd}>Add Holiday</Button>
-      </div>
+      <PageHeader
+        eyebrow="Operations"
+        title="Holidays"
+        description="Public holidays used by EXCEPT_HOLIDAYS and EXCEPT_SUN_AND_HOLIDAYS process calendars."
+        action={
+          <Button onClick={openAdd}>
+            <Plus className="mr-1.5 h-4 w-4" />
+            Add Holiday
+          </Button>
+        }
+      />
 
-      <div className="rounded-md border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Date</TableHead>
-              <TableHead>Name</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {holidays.length === 0 ? (
-              <TableRow>
-                <TableCell
-                  colSpan={3}
-                  className="py-8 text-center text-muted-foreground"
-                >
-                  No holidays configured yet.
-                </TableCell>
+      {holidays.length === 0 ? (
+        <EmptyState
+          icon={CalendarOff}
+          message="No holidays configured yet."
+          action={
+            <Button onClick={openAdd}>
+              <Plus className="mr-1.5 h-4 w-4" />
+              Add Holiday
+            </Button>
+          }
+        />
+      ) : (
+        <div
+          data-lenis-prevent
+          className="max-h-[70vh] overflow-auto rounded-[4px] border border-border bg-card"
+        >
+          <Table>
+            <TableHeader className="sticky top-0 z-10 bg-muted">
+              <TableRow className="hover:bg-muted">
+                <TableHead className="text-[11px] font-semibold uppercase tracking-[0.08em]">
+                  Date
+                </TableHead>
+                <TableHead className="text-[11px] font-semibold uppercase tracking-[0.08em]">
+                  Name
+                </TableHead>
+                <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.08em]">
+                  Actions
+                </TableHead>
               </TableRow>
-            ) : (
-              holidays.map((h) => (
-                <TableRow key={h.id}>
-                  <TableCell className="font-mono text-sm">{h.date}</TableCell>
-                  <TableCell className="font-medium">{h.name}</TableCell>
-                  <TableCell className="text-right">
+            </TableHeader>
+            <TableBody>
+              {holidays.map((h) => (
+                <TableRow key={h.id} className="hover:bg-background/80">
+                  <TableCell className="py-2 font-mono text-sm">
+                    {h.date}
+                  </TableCell>
+                  <TableCell className="py-2 font-medium">{h.name}</TableCell>
+                  <TableCell className="py-2 text-right">
                     <div className="flex justify-end gap-2">
                       <Button
                         size="sm"
@@ -143,11 +161,11 @@ export function HolidaysClient({ holidays }: { holidays: HolidayItem[] }) {
                     </div>
                   </TableCell>
                 </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </div>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
 
       {/* Add / Edit Holiday Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
@@ -163,12 +181,12 @@ export function HolidaysClient({ holidays }: { holidays: HolidayItem[] }) {
           <form onSubmit={handleSave} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="holiday-date">Date</Label>
-              <Input
+              <DatePicker
                 id="holiday-date"
-                type="date"
+                className="w-full"
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
-                required
+                onChange={setDate}
+                aria-label="Holiday date"
               />
             </div>
             <div className="space-y-2">

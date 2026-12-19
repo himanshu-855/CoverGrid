@@ -2,12 +2,21 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { ChevronDown, Download, Lock } from "lucide-react";
 import { toast } from "sonner";
+import { MonthPicker } from "@/components/month-picker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Dialog,
   DialogContent,
@@ -215,10 +224,21 @@ export function RosterClient({
     return map;
   }, [processes, brandById]);
 
-  // Outlines strictly from validateRoster & computeCoverage results
+  // Outlines & corner dots strictly from validateRoster & computeCoverage results.
+  // Amber dot only applies to COVERED_TIGHT or backup-reliant processes with 2+ assignees.
   const { redCellKeys, amberCellKeys } = useMemo(() => {
     const red = new Set<string>();
     const amber = new Set<string>();
+
+    const assigneesByProcess = new Map<string, Set<string>>();
+    for (const a of assignments) {
+      let set = assigneesByProcess.get(a.processId);
+      if (!set) {
+        set = new Set<string>();
+        assigneesByProcess.set(a.processId, set);
+      }
+      set.add(a.employeeId);
+    }
 
     for (const c of conflicts) {
       if (c.severity !== "MANDATORY") continue;
@@ -228,7 +248,11 @@ export function RosterClient({
     }
 
     for (const cov of coverage) {
-      if (cov.status === "COVERED_TIGHT") {
+      const assigneeCount = assigneesByProcess.get(cov.processId)?.size ?? 0;
+      if (
+        assigneeCount >= 2 &&
+        (cov.status === "COVERED_TIGHT" || cov.reliesOnBackup)
+      ) {
         for (const eid of cov.assigned) {
           amber.add(`${eid}:${cov.date}`);
         }
@@ -236,7 +260,7 @@ export function RosterClient({
     }
 
     return { redCellKeys: red, amberCellKeys: amber };
-  }, [conflicts, coverage]);
+  }, [conflicts, coverage, assignments]);
 
   const coveragePct = useMemo(() => {
     const open = coverage.filter((c) => c.demand > 0);
@@ -418,30 +442,34 @@ export function RosterClient({
   return (
     <div className="space-y-4">
       {/* Header & Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-2xl font-semibold tracking-tight">Roster</h1>
-          <Input
-            type="month"
+          <h1 className="text-3xl font-extrabold tracking-[-0.03em]">Roster</h1>
+          <MonthPicker
             aria-label="Roster month"
-            className="w-40"
+            className="w-48"
             value={month}
-            onChange={(e) => {
-              if (e.target.value) {
-                router.push(`/app/roster?month=${e.target.value}`);
+            onChange={(nextMonth) => {
+              if (nextMonth) {
+                router.push(`/app/roster?month=${nextMonth}`);
               }
             }}
           />
           {rosterRecord ? (
             <Badge
-              variant={
-                rosterRecord.status === "PUBLISHED" ? "default" : "secondary"
+              variant="outline"
+              className={
+                rosterRecord.status === "PUBLISHED"
+                  ? "border-[#14532d]/20 bg-[#85fc83]/50 text-[#14532d]"
+                  : "border-border bg-card text-foreground"
               }
             >
               {rosterRecord.status}
             </Badge>
           ) : (
-            <Badge variant="outline">Not Generated</Badge>
+            <Badge variant="outline" className="bg-card">
+              Not Generated
+            </Badge>
           )}
         </div>
 
@@ -457,111 +485,178 @@ export function RosterClient({
             <>
               <Button
                 variant="outline"
-                onClick={() => setAddLeaveOpen(true)}
-              >
-                Add leave after generation
-              </Button>
-              <Button
-                variant="outline"
-                disabled={Boolean(runningDemo)}
-                onClick={() => handleRunDemo("sole_owner")}
-              >
-                {runningDemo === "sole_owner"
-                  ? "Running..."
-                  : "Demo: sole owner on leave"}
-              </Button>
-              <Button
-                variant="outline"
-                disabled={Boolean(runningDemo)}
-                onClick={() => handleRunDemo("three_person")}
-              >
-                {runningDemo === "three_person"
-                  ? "Running..."
-                  : "Demo: one of three unavailable"}
-              </Button>
-              <Button
-                variant="outline"
-                disabled={undoing || !canUndo}
-                onClick={handleUndo}
-              >
-                {undoing ? "Undoing..." : "Undo last edit"}
-              </Button>
-              <Button
-                variant="outline"
                 onClick={() => setShowConflicts((v) => !v)}
               >
-                {showConflicts ? "Hide Conflicts" : "Show Conflicts"} (
+                {showConflicts ? "Hide Conflicts" : "Conflicts"} (
                 {mandatoryCount})
               </Button>
+
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button variant="outline">
+                      <Download className="mr-1.5 h-4 w-4" />
+                      Export
+                      <ChevronDown className="ml-1 h-3.5 w-3.5" />
+                    </Button>
+                  }
+                />
+                <DropdownMenuContent align="end" className="w-48">
+                  <DropdownMenuItem
+                    onClick={() => {
+                      window.location.href = `/api/roster/export?month=${encodeURIComponent(month)}&format=csv`;
+                    }}
+                  >
+                    Export CSV (Grid only)
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() => {
+                      window.location.href = `/api/roster/export?month=${encodeURIComponent(month)}&format=xlsx`;
+                    }}
+                  >
+                    Export Excel (.xlsx)
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button variant="outline">
+                      Actions
+                      <ChevronDown className="ml-1 h-3.5 w-3.5" />
+                    </Button>
+                  }
+                />
+                <DropdownMenuContent align="end" className="w-56">
+                  <DropdownMenuItem onClick={() => setAddLeaveOpen(true)}>
+                    Add leave after generation
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={undoing || !canUndo}
+                    onClick={handleUndo}
+                  >
+                    {undoing ? "Undoing..." : "Undo last edit"}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setShowHistory((v) => !v)}>
+                    {showHistory ? "Hide change history" : "Change history"} (
+                    {changeLogs.length})
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    disabled={Boolean(runningDemo)}
+                    onClick={() => handleRunDemo("sole_owner")}
+                  >
+                    {runningDemo === "sole_owner"
+                      ? "Running demo..."
+                      : "Demo: sole owner on leave"}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={Boolean(runningDemo)}
+                    onClick={() => handleRunDemo("three_person")}
+                  >
+                    {runningDemo === "three_person"
+                      ? "Running demo..."
+                      : "Demo: one of three unavailable"}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+
               <Button
-                variant="outline"
-                onClick={() => setShowHistory((v) => !v)}
+                variant="default"
+                disabled={publishing}
+                onClick={() => {
+                  if (mandatoryCount > 0) {
+                    setAckDialogOpen(true);
+                  } else {
+                    void handlePublish(false);
+                  }
+                }}
               >
-                {showHistory ? "Hide History" : "Change history"} (
-                {changeLogs.length})
+                {publishing ? "Publishing..." : "Publish"}
               </Button>
-              <a
-                href={`/api/roster/export?month=${encodeURIComponent(month)}&format=csv`}
-                download
-                title="Export grid as CSV (for conflicts & coverage sheets, use Excel)"
-                className="inline-flex h-8 items-center justify-center rounded-lg border border-border bg-background px-2.5 text-sm font-medium hover:bg-muted"
-              >
-                Export CSV
-              </a>
-              <a
-                href={`/api/roster/export?month=${encodeURIComponent(month)}&format=xlsx`}
-                download
-                title="Export Grid, Conflicts, and Coverage sheets as Excel (.xlsx)"
-                className="inline-flex h-8 items-center justify-center rounded-lg border border-border bg-background px-2.5 text-sm font-medium hover:bg-muted"
-              >
-                Export Excel (.xlsx)
-              </a>
-              <span
-                title={
-                  mandatoryCount > 0
-                    ? `Disabled: ${mandatoryCount} mandatory conflict(s) exist`
-                    : "Publish roster"
-                }
-              >
-                <Button
-                  variant="default"
-                  disabled={publishing || mandatoryCount > 0}
-                  onClick={() => handlePublish(false)}
-                >
-                  Publish
-                </Button>
-              </span>
-              {mandatoryCount > 0 && (
-                <Button
-                  variant="destructive"
-                  disabled={publishing}
-                  onClick={() => setAckDialogOpen(true)}
-                >
-                  Publish with acknowledged conflicts
-                </Button>
-              )}
             </>
           )}
         </div>
       </div>
 
-      {/* Summary Chips */}
+      {/* Summary Chips & Legend */}
       {rosterRecord && (
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <Badge variant={mandatoryCount > 0 ? "destructive" : "secondary"}>
-            Mandatory conflicts: {mandatoryCount}
-          </Badge>
-          <Badge variant="outline">
-            Preference conflicts: {preferenceCount}
-          </Badge>
-          <Badge variant="secondary">Coverage: {coveragePct}%</Badge>
-          <Badge variant="outline">Employees: {activeEmployees.length}</Badge>
-          <Badge variant="outline">Processes: {processes.length}</Badge>
-          {temporaryCovers.length > 0 && (
-            <Badge variant="secondary">
-              Temporary covers: {temporaryCovers.length}
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <Badge
+              variant="outline"
+              className={
+                mandatoryCount > 0
+                  ? "border-[#c1121f]/40 bg-[#c1121f]/12 text-[#c1121f]"
+                  : "border-[#14532d]/20 bg-[#85fc83]/50 text-[#14532d]"
+              }
+            >
+              Mandatory: {mandatoryCount}
             </Badge>
-          )}
+            <Badge
+              variant="outline"
+              className="border-border bg-card text-foreground"
+            >
+              Preference: {preferenceCount}
+            </Badge>
+            <div className="inline-flex items-center gap-2 rounded-[4px] border border-border bg-card px-2.5 py-1 font-medium text-foreground">
+              <span>Coverage: {coveragePct}%</span>
+              <span className="h-1.5 w-16 overflow-hidden rounded-full bg-muted">
+                <span
+                  className="block h-full bg-[#14532d]"
+                  style={{ width: `${coveragePct}%` }}
+                />
+              </span>
+            </div>
+            <Badge variant="outline" className="bg-card">
+              Employees: {activeEmployees.length}
+            </Badge>
+            <Badge variant="outline" className="bg-card">
+              Processes: {processes.length}
+            </Badge>
+            {temporaryCovers.length > 0 && (
+              <Badge
+                variant="outline"
+                className="border-[#0f0003]/20 bg-[#46fbce]/50 text-foreground"
+              >
+                Temporary covers: {temporaryCovers.length}
+              </Badge>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+            <span className="font-semibold uppercase tracking-[0.08em]">
+              Legend:
+            </span>
+            <span>
+              <strong className="font-mono text-foreground">W</strong> work
+            </span>
+            <span>
+              <strong className="font-mono text-foreground">O</strong> weekly off
+            </span>
+            <span>
+              <strong className="font-mono text-foreground">L</strong> leave
+            </span>
+            <span>
+              <strong className="font-mono text-foreground">C</strong> comp-off
+            </span>
+            <span>
+              <strong className="font-mono text-foreground">H</strong> holiday
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="inline-block h-2.5 w-2.5 border-2 border-[#c1121f]" />
+              causes a gap
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="inline-block h-2 w-2 rounded-full bg-[#d97706] ring-1 ring-[#92400e]" />
+              tight coverage
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <Lock className="h-3 w-3 text-foreground" />
+              locked
+            </span>
+          </div>
         </div>
       )}
 
@@ -1073,7 +1168,9 @@ export function RosterClient({
               disabled={publishing}
               onClick={() => handlePublish(true)}
             >
-              {publishing ? "Publishing..." : "Acknowledge & Publish"}
+              {publishing
+                ? "Publishing..."
+                : "Publish with acknowledged conflicts"}
             </Button>
           </DialogFooter>
         </DialogContent>

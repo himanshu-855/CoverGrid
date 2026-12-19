@@ -1,7 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { Network, Plus } from "lucide-react";
 import { toast } from "sonner";
+import { PageHeader } from "@/components/page-header";
+import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -115,55 +118,79 @@ export function PodsClient({ pods }: { pods: PodItem[] }) {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Pods</h1>
-          <p className="text-sm text-muted-foreground">
-            Manage operational pods and assign each pod&apos;s lead from its members.
-          </p>
-        </div>
-        <Button onClick={() => setAddOpen(true)}>Add Pod</Button>
-      </div>
+      <PageHeader
+        eyebrow="Team"
+        title="Pods"
+        description="Group employees and brands into pods, and assign each pod's lead."
+        action={
+          <Button onClick={() => setAddOpen(true)}>
+            <Plus className="mr-1.5 h-4 w-4" />
+            Add Pod
+          </Button>
+        }
+      />
 
-      <div className="rounded-md border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Pod Name</TableHead>
-              <TableHead>Pod Lead</TableHead>
-              <TableHead className="text-right">Employees</TableHead>
-              <TableHead className="text-right">Brands</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {pods.length === 0 ? (
-              <TableRow>
-                <TableCell
-                  colSpan={5}
-                  className="py-8 text-center text-muted-foreground"
-                >
-                  No pods yet. Create one to get started.
-                </TableCell>
+      {pods.length === 0 ? (
+        <EmptyState
+          icon={Network}
+          message="No pods yet. Add a pod to group employees and brands."
+          action={
+            <Button onClick={() => setAddOpen(true)}>
+              <Plus className="mr-1.5 h-4 w-4" />
+              Add Pod
+            </Button>
+          }
+        />
+      ) : (
+        <div
+          data-lenis-prevent
+          className="max-h-[70vh] overflow-auto rounded-[4px] border border-border bg-card"
+        >
+          <Table>
+            <TableHeader className="sticky top-0 z-10 bg-muted">
+              <TableRow className="hover:bg-muted">
+                <TableHead className="text-[11px] font-semibold uppercase tracking-[0.08em]">
+                  Pod Name
+                </TableHead>
+                <TableHead className="text-[11px] font-semibold uppercase tracking-[0.08em]">
+                  Pod Lead
+                </TableHead>
+                <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.08em]">
+                  Employees
+                </TableHead>
+                <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.08em]">
+                  Brands
+                </TableHead>
+                <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.08em]">
+                  Actions
+                </TableHead>
               </TableRow>
-            ) : (
-              pods.map((pod) => (
-                <TableRow key={pod.id}>
-                  <TableCell className="font-medium">{pod.name}</TableCell>
-                  <TableCell>
+            </TableHeader>
+            <TableBody>
+              {pods.map((pod) => (
+                <TableRow key={pod.id} className="hover:bg-background/80">
+                  <TableCell className="py-2 font-semibold">{pod.name}</TableCell>
+                  <TableCell className="py-2">
                     {pod.leadName ? (
-                      <Badge variant="secondary">{pod.leadName}</Badge>
+                      <Badge
+                        variant="outline"
+                        className="border-primary/30 bg-primary/10 text-foreground"
+                      >
+                        {pod.leadName}
+                      </Badge>
                     ) : (
                       <span className="text-sm text-muted-foreground">
                         Unassigned
                       </span>
                     )}
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="py-2 text-right font-mono tabular-nums">
                     {pod.employeeCount}
                   </TableCell>
-                  <TableCell className="text-right">{pod.brandCount}</TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="py-2 text-right font-mono tabular-nums">
+                    {pod.brandCount}
+                  </TableCell>
+                  <TableCell className="py-2 text-right">
                     <div className="flex justify-end gap-2">
                       <Button
                         variant="outline"
@@ -182,11 +209,11 @@ export function PodsClient({ pods }: { pods: PodItem[] }) {
                     </div>
                   </TableCell>
                 </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </div>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
 
       {/* Add Pod Dialog */}
       <Dialog open={addOpen} onOpenChange={setAddOpen}>

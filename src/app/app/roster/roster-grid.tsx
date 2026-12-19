@@ -23,12 +23,11 @@ const STATUS_LETTER: Record<RosterCellStatus, string> = {
 };
 
 const STATUS_CLASSES: Record<RosterCellStatus, string> = {
-  WORK: "bg-background text-foreground",
-  WEEKLY_OFF: "bg-zinc-200 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200",
-  LEAVE: "bg-blue-100 text-blue-900 dark:bg-blue-950 dark:text-blue-200",
-  COMP_OFF: "bg-teal-100 text-teal-900 dark:bg-teal-950 dark:text-teal-200",
-  HOLIDAY:
-    "bg-purple-100 text-purple-900 dark:bg-purple-950 dark:text-purple-200",
+  WORK: "bg-card text-foreground",
+  WEEKLY_OFF: "bg-[#e5e7eb] text-[#374151]",
+  LEAVE: "bg-[#dbeafe] text-[#1e3a8a]",
+  COMP_OFF: "bg-[#46fbce] text-[#0f0003]",
+  HOLIDAY: "bg-[#ede9fe] text-[#5b21b6]",
 };
 
 export interface HighlightTarget {
@@ -68,13 +67,16 @@ const RosterRow = memo(function RosterRow({
   return (
     <tr
       data-emp-row={emp.id}
-      className={cn(isRowHighlighted && "bg-yellow-50 dark:bg-yellow-950/20")}
+      className={cn(isRowHighlighted && "bg-[#fff0f4]")}
     >
-      <td className="sticky left-0 z-10 min-w-48 border-r border-b bg-background px-3 py-1.5">
+      <td className="sticky left-0 z-10 min-w-48 border-r border-b bg-card px-3 py-1.5">
         <div className="flex items-center gap-1.5">
           <span className="font-medium">{emp.name}</span>
           {isPodLead && (
-            <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+            <Badge
+              variant="outline"
+              className="border-primary/30 bg-primary/10 px-1.5 py-0 text-[10px] text-foreground"
+            >
               Lead
             </Badge>
           )}
@@ -104,24 +106,36 @@ const RosterRow = memo(function RosterRow({
           <td
             key={date}
             data-cell-key={key}
-            title={tooltipParts.join(" • ")}
-            onClick={() => onCellClick?.(emp, date, cell ?? null)}
-            className={cn(
-              "relative h-8 min-w-8 border-r border-b text-center text-xs font-medium select-none",
-              onCellClick && "cursor-pointer hover:brightness-95",
-              status ? STATUS_CLASSES[status] : "bg-red-50 text-red-700",
-              isRed && "ring-2 ring-inset ring-red-500",
-              isAmber && "ring-2 ring-inset ring-amber-500",
-              isTarget && "outline-2 outline-offset-[-2px] outline-primary"
-            )}
+            className="border-r border-b p-0"
           >
-            <span>{status ? STATUS_LETTER[status] : "?"}</span>
-            {cell?.locked && (
-              <Lock
-                className="absolute top-0.5 right-0.5 h-2.5 w-2.5 opacity-70"
-                aria-label="Locked"
-              />
-            )}
+            <button
+              type="button"
+              disabled={!onCellClick}
+              title={tooltipParts.join(" • ")}
+              aria-label={tooltipParts.join(", ")}
+              onClick={() => onCellClick?.(emp, date, cell ?? null)}
+              className={cn(
+                "relative flex h-8 w-full min-w-8 items-center justify-center text-xs font-medium select-none focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-1",
+                onCellClick && "cursor-pointer hover:brightness-95",
+                status ? STATUS_CLASSES[status] : "bg-[#c1121f]/10 text-[#c1121f]",
+                isRed && "ring-2 ring-inset ring-[#c1121f]",
+                isTarget && "outline-2 outline-offset-[-2px] outline-primary"
+              )}
+            >
+              <span>{status ? STATUS_LETTER[status] : "?"}</span>
+              {cell?.locked && (
+                <Lock
+                  className="absolute top-0.5 right-0.5 h-2.5 w-2.5 opacity-70"
+                  aria-label="Locked"
+                />
+              )}
+              {isAmber && (
+                <span
+                  className="absolute right-0.5 bottom-0.5 h-1.5 w-1.5 rounded-full bg-[#d97706] ring-1 ring-[#92400e]"
+                  aria-label="Tight coverage"
+                />
+              )}
+            </button>
           </td>
         );
       })}
@@ -177,7 +191,8 @@ export function RosterGrid({
   return (
     <div
       ref={containerRef}
-      className="max-h-[calc(100vh-22rem)] overflow-auto rounded-md border"
+      data-lenis-prevent
+      className="max-h-[calc(100vh-22rem)] overflow-auto rounded-[4px] border border-border bg-card"
     >
       <table className="w-max min-w-full border-collapse text-xs">
         <thead className="sticky top-0 z-20 bg-background shadow-xs">

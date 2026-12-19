@@ -36,6 +36,7 @@ export function ConflictsPanel({
   onClose: () => void;
 }) {
   const [expandedProc, setExpandedProc] = useState<Record<string, boolean>>({});
+  const [gapsSectionOpen, setGapsSectionOpen] = useState(true);
 
   const mandatoryNonProcess = conflicts.filter(
     (c) =>
@@ -56,10 +57,10 @@ export function ConflictsPanel({
   }
 
   return (
-    <aside className="flex w-full shrink-0 flex-col rounded-md border bg-background lg:w-96">
-      <div className="flex items-center justify-between border-b px-4 py-3">
+    <aside className="flex w-full shrink-0 flex-col rounded-[4px] border border-border bg-card lg:w-96">
+      <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-card px-4 py-3">
         <div>
-          <h2 className="text-sm font-semibold">Conflicts</h2>
+          <h2 className="text-sm font-bold tracking-tight">Conflicts</h2>
           <p className="text-xs text-muted-foreground">
             {summary.bySeverity.MANDATORY} mandatory,{" "}
             {summary.bySeverity.PREFERENCE} preference
@@ -70,15 +71,41 @@ export function ConflictsPanel({
         </Button>
       </div>
 
-      <div className="max-h-[calc(100vh-20rem)] space-y-4 overflow-y-auto p-3 text-xs">
+      <div
+        data-lenis-prevent
+        className="max-h-[calc(100vh-20rem)] space-y-4 overflow-y-auto p-3 text-xs"
+      >
         {/* Mandatory: Grouped by Process */}
         <div className="space-y-2">
-          <div className="font-semibold uppercase tracking-wider text-muted-foreground">
-            Process Gaps ({summary.byProcess.length})
-          </div>
-          {summary.byProcess.length === 0 ? (
-            <p className="text-muted-foreground">No process coverage gaps.</p>
-          ) : (
+          <button
+            type="button"
+            onClick={() => setGapsSectionOpen((v) => !v)}
+            className="flex w-full items-center justify-between text-left font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground"
+          >
+            <span className="flex items-center gap-1">
+              {gapsSectionOpen ? (
+                <ChevronDown className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5" />
+              )}
+              Process Gaps
+            </span>
+            <Badge
+              variant="outline"
+              className={
+                summary.byProcess.length > 0
+                  ? "border-[#c1121f]/30 bg-[#c1121f]/10 text-[#c1121f]"
+                  : "border-border bg-muted text-muted-foreground"
+              }
+            >
+              {summary.byProcess.length}
+            </Badge>
+          </button>
+          {gapsSectionOpen && (
+            <>
+              {summary.byProcess.length === 0 ? (
+                <p className="text-muted-foreground">No process coverage gaps.</p>
+              ) : (
             <div className="space-y-1.5">
               {summary.byProcess.map((group) => {
                 const meta = processMetaById.get(group.processId);
@@ -168,6 +195,8 @@ export function ConflictsPanel({
                 );
               })}
             </div>
+          )}
+            </>
           )}
         </div>
 

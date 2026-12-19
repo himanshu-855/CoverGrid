@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
+import { DatePicker } from "@/components/date-picker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -116,25 +117,26 @@ export function AddLeaveDialog({
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="add-leave-start">Start Date</Label>
-              <Input
+              <DatePicker
                 id="add-leave-start"
-                type="date"
+                className="w-full"
                 value={startDate}
-                onChange={(e) => {
-                  setStartDate(e.target.value);
-                  if (e.target.value > endDate) setEndDate(e.target.value);
+                onChange={(val) => {
+                  setStartDate(val);
+                  if (val > endDate) setEndDate(val);
                 }}
-                required
+                aria-label="Leave start date"
               />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="add-leave-end">End Date</Label>
-              <Input
+              <DatePicker
                 id="add-leave-end"
-                type="date"
+                className="w-full"
                 value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
-                required
+                min={startDate}
+                onChange={setEndDate}
+                aria-label="Leave end date"
               />
             </div>
           </div>

@@ -1,7 +1,10 @@
 "use client";
 
 import { Fragment, useMemo, useState } from "react";
+import { Grid3X3 } from "lucide-react";
 import { toast } from "sonner";
+import { PageHeader } from "@/components/page-header";
+import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -78,6 +81,7 @@ export function AssignmentsClient({
 
   // Pending cells map `${employeeId}:${processId}` -> true
   const [pendingCells, setPendingCells] = useState<Record<string, boolean>>({});
+  const [hoveredProcessId, setHoveredProcessId] = useState<string | null>(null);
 
   const visibleEmployees = useMemo(() => {
     return employees.filter(
@@ -171,22 +175,32 @@ export function AssignmentsClient({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Assignments</h1>
-          <p className="text-sm text-muted-foreground">
-            Click any cell to cycle Unassigned &rarr; PRIMARY &rarr; BACKUP &rarr;
-            Unassigned.
-          </p>
-        </div>
-        <div className="flex items-center gap-3 text-xs">
-          <span className="inline-flex items-center gap-1.5 rounded border border-red-300 bg-red-500/15 px-2 py-1 text-red-700">
-            0 assignees (Gap)
-          </span>
-          <span className="inline-flex items-center gap-1.5 rounded border border-amber-300 bg-amber-500/15 px-2 py-1 text-amber-800">
-            Below minCoverage (At risk)
-          </span>
-        </div>
+      <PageHeader
+        eyebrow="Operations"
+        title="Assignments"
+        description="Click any cell to cycle Unassigned → PRIMARY → BACKUP → Unassigned."
+      />
+
+      {/* Legend */}
+      <div className="flex flex-wrap items-center gap-3 rounded-[4px] border border-border bg-card px-3 py-2 text-xs">
+        <span className="font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+          Legend
+        </span>
+        <span className="inline-flex items-center gap-1.5 rounded-[4px] bg-primary px-2 py-0.5 font-medium text-primary-foreground">
+          PRIMARY
+        </span>
+        <span className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#14532d]/20 bg-[#85fc83] px-2 py-0.5 font-medium text-[#14532d]">
+          BACKUP
+        </span>
+        <span className="inline-flex items-center gap-1.5 rounded-[4px] border border-border bg-background px-2 py-0.5 text-muted-foreground">
+          — Unassigned
+        </span>
+        <span className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#c1121f]/40 bg-[#c1121f]/10 px-2 py-0.5 font-medium text-[#c1121f]">
+          0 assignees (Gap)
+        </span>
+        <span className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#f59e0b]/40 bg-[#f59e0b]/15 px-2 py-0.5 font-medium text-[#92400e]">
+          Below minCoverage (At risk)
+        </span>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -245,14 +259,23 @@ export function AssignmentsClient({
         )}
       </div>
 
-      <div className="max-h-[calc(100vh-14rem)] overflow-auto rounded-md border">
+      {visibleEmployees.length === 0 || visibleBrands.length === 0 ? (
+        <EmptyState
+          icon={Grid3X3}
+          message="No employees or processes match the current filters."
+        />
+      ) : (
+      <div
+        data-lenis-prevent
+        className="max-h-[calc(100vh-16rem)] overflow-auto rounded-[4px] border border-border bg-card"
+      >
         <table className="w-max min-w-full border-collapse text-sm">
-          <thead className="sticky top-0 z-20 bg-background shadow-xs">
+          <thead className="sticky top-0 z-20 bg-card">
             {/* Row 1: Brand group headers */}
             <tr>
               <th
                 rowSpan={2}
-                className="sticky left-0 z-30 min-w-48 border-r border-b bg-background px-3 py-2 text-left font-semibold"
+                className="sticky left-0 z-30 min-w-48 border-r border-b bg-muted px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-[0.08em]"
               >
                 Employee
               </th>
@@ -260,7 +283,7 @@ export function AssignmentsClient({
                 <th
                   key={brand.id}
                   colSpan={brand.processes.length}
-                  className="border-r border-b bg-muted/40 px-3 py-1.5 text-center font-semibold"
+                  className="border-r border-b bg-muted px-3 py-1.5 text-center font-semibold"
                 >
                   {brand.name}
                 </th>
@@ -273,15 +296,18 @@ export function AssignmentsClient({
                   const count = assigneeCountsByProcess[proc.id] ?? 0;
                   const isZero = count === 0;
                   const isUnder = count > 0 && count < proc.minCoverage;
+                  const isHoveredCol = hoveredProcessId === proc.id;
 
                   return (
                     <th
                       key={proc.id}
+                      onMouseEnter={() => setHoveredProcessId(proc.id)}
+                      onMouseLeave={() => setHoveredProcessId(null)}
                       className={cn(
                         "min-w-28 border-r border-b px-2 py-1.5 text-center text-xs font-medium",
-                        isZero && "bg-red-500/15 text-red-700",
-                        isUnder && "bg-amber-500/15 text-amber-800",
-                        !isZero && !isUnder && "bg-background"
+                        isZero && "bg-[#c1121f]/12 text-[#c1121f]",
+                        isUnder && "bg-[#f59e0b]/15 text-[#92400e]",
+                        !isZero && !isUnder && (isHoveredCol ? "bg-muted" : "bg-card")
                       )}
                     >
                       <div>
@@ -298,76 +324,66 @@ export function AssignmentsClient({
             </tr>
           </thead>
           <tbody>
-            {visibleEmployees.length === 0 || visibleBrands.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={
-                    1 +
-                    visibleBrands.reduce(
-                      (acc, b) => acc + b.processes.length,
-                      0
-                    )
-                  }
-                  className="py-8 text-center text-muted-foreground"
-                >
-                  No employees or processes match the current filters.
+            {visibleEmployees.map((emp) => (
+              <tr key={emp.id} className="group hover:bg-muted/40">
+                <td className="sticky left-0 z-10 border-r border-b bg-card px-3 py-2 group-hover:bg-muted/60">
+                  <div className="font-medium">{emp.name}</div>
+                  <div className="text-xs text-muted-foreground">
+                    {emp.podName}
+                  </div>
                 </td>
-              </tr>
-            ) : (
-              visibleEmployees.map((emp) => (
-                <tr key={emp.id} className="hover:bg-muted/20">
-                  <td className="sticky left-0 z-10 border-r border-b bg-background px-3 py-2">
-                    <div className="font-medium">{emp.name}</div>
-                    <div className="text-xs text-muted-foreground">
-                      {emp.podName}
-                    </div>
-                  </td>
-                  {visibleBrands.map((brand) => (
-                    <Fragment key={brand.id}>
-                      {brand.processes.map((proc) => {
-                        const cellKey = `${emp.id}:${proc.id}`;
-                        const role = assignmentMap[cellKey] ?? null;
-                        const isPending = Boolean(pendingCells[cellKey]);
+                {visibleBrands.map((brand) => (
+                  <Fragment key={brand.id}>
+                    {brand.processes.map((proc) => {
+                      const cellKey = `${emp.id}:${proc.id}`;
+                      const role = assignmentMap[cellKey] ?? null;
+                      const isPending = Boolean(pendingCells[cellKey]);
+                      const isHoveredCol = hoveredProcessId === proc.id;
 
-                        return (
-                          <td
-                            key={proc.id}
-                            className="border-r border-b p-1 text-center"
+                      return (
+                        <td
+                          key={proc.id}
+                          onMouseEnter={() => setHoveredProcessId(proc.id)}
+                          onMouseLeave={() => setHoveredProcessId(null)}
+                          className={cn(
+                            "border-r border-b p-1 text-center",
+                            isHoveredCol && "bg-muted/40"
+                          )}
+                        >
+                          <button
+                            type="button"
+                            disabled={isPending}
+                            onClick={() => handleCellClick(emp.id, proc.id)}
+                            className={cn(
+                              "h-8 w-full rounded-[4px] px-2 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-1",
+                              isPending && "opacity-50",
+                              role === "PRIMARY" &&
+                                "bg-primary text-primary-foreground",
+                              role === "BACKUP" &&
+                                "border border-[#14532d]/20 bg-[#85fc83] text-[#14532d]",
+                              role === null &&
+                                "text-muted-foreground hover:bg-muted"
+                            )}
                           >
-                            <button
-                              type="button"
-                              disabled={isPending}
-                              onClick={() => handleCellClick(emp.id, proc.id)}
-                              className={cn(
-                                "h-8 w-full rounded px-2 text-xs font-medium",
-                                isPending && "opacity-50",
-                                role === "PRIMARY" &&
-                                  "bg-primary text-primary-foreground",
-                                role === "BACKUP" &&
-                                  "border border-input bg-secondary text-secondary-foreground",
-                                role === null &&
-                                  "text-muted-foreground hover:bg-muted"
-                              )}
-                            >
-                              {isPending
-                                ? "..."
-                                : role === "PRIMARY"
-                                  ? "PRIMARY"
-                                  : role === "BACKUP"
-                                    ? "BACKUP"
-                                    : "—"}
-                            </button>
-                          </td>
-                        );
-                      })}
-                    </Fragment>
-                  ))}
-                </tr>
-              ))
-            )}
+                            {isPending
+                              ? "..."
+                              : role === "PRIMARY"
+                                ? "PRIMARY"
+                                : role === "BACKUP"
+                                  ? "BACKUP"
+                                  : "—"}
+                          </button>
+                        </td>
+                      );
+                    })}
+                  </Fragment>
+                ))}
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>
+      )}
     </div>
   );
 }

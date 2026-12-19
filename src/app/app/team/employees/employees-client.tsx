@@ -1,7 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { Plus, Users } from "lucide-react";
 import { toast } from "sonner";
+import { PageHeader } from "@/components/page-header";
+import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -233,17 +236,17 @@ export function EmployeesClient({
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Employees</h1>
-          <p className="text-sm text-muted-foreground">
-            Manage team members, pod assignments, preferred off days, and work limits.
-          </p>
-        </div>
-        <Button onClick={openAdd} disabled={pods.length === 0}>
-          Add Employee
-        </Button>
-      </div>
+      <PageHeader
+        eyebrow="Team"
+        title="Employees"
+        description="Manage team members, pod assignments, preferred off days, and work limits."
+        action={
+          <Button onClick={openAdd} disabled={pods.length === 0}>
+            <Plus className="mr-1.5 h-4 w-4" />
+            Add Employee
+          </Button>
+        }
+      />
 
       <div className="flex flex-wrap items-center gap-3">
         <div className="w-56">
@@ -251,7 +254,7 @@ export function EmployeesClient({
             value={podFilter}
             onValueChange={(val) => setPodFilter(val ?? "__all__")}
           >
-            <SelectTrigger className="w-full">
+            <SelectTrigger className="w-full bg-card">
               <SelectValue>{podFilterLabel}</SelectValue>
             </SelectTrigger>
             <SelectContent>
@@ -265,52 +268,82 @@ export function EmployeesClient({
           </Select>
         </div>
         <Input
-          className="w-64"
+          className="w-64 bg-card"
           placeholder="Search by name..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
-        <span className="text-sm text-muted-foreground">
+        <span className="text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">
           Showing {filtered.length} of {employees.length}
         </span>
       </div>
 
-      <div className="rounded-md border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Pod</TableHead>
-              <TableHead>Preferred Off Days</TableHead>
-              <TableHead className="text-right">Max Consec. Days</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead className="text-right">Assignments</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {filtered.length === 0 ? (
-              <TableRow>
-                <TableCell
-                  colSpan={7}
-                  className="py-8 text-center text-muted-foreground"
-                >
-                  No employees match the current filters.
-                </TableCell>
+      {filtered.length === 0 ? (
+        <EmptyState
+          icon={Users}
+          message={
+            employees.length === 0
+              ? "No employees yet. Add one to assign processes and build rosters."
+              : "No employees match the current filters."
+          }
+          action={
+            employees.length === 0 ? (
+              <Button onClick={openAdd} disabled={pods.length === 0}>
+                <Plus className="mr-1.5 h-4 w-4" />
+                Add Employee
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <div
+          data-lenis-prevent
+          className="max-h-[70vh] overflow-auto rounded-[4px] border border-border bg-card"
+        >
+          <Table>
+            <TableHeader className="sticky top-0 z-10 bg-muted">
+              <TableRow className="hover:bg-muted">
+                <TableHead className="text-[11px] font-semibold uppercase tracking-[0.08em]">
+                  Name
+                </TableHead>
+                <TableHead className="text-[11px] font-semibold uppercase tracking-[0.08em]">
+                  Pod
+                </TableHead>
+                <TableHead className="text-[11px] font-semibold uppercase tracking-[0.08em]">
+                  Preferred Off Days
+                </TableHead>
+                <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.08em]">
+                  Max Consec. Days
+                </TableHead>
+                <TableHead className="text-[11px] font-semibold uppercase tracking-[0.08em]">
+                  Status
+                </TableHead>
+                <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.08em]">
+                  Assignments
+                </TableHead>
+                <TableHead className="text-right text-[11px] font-semibold uppercase tracking-[0.08em]">
+                  Actions
+                </TableHead>
               </TableRow>
-            ) : (
-              filtered.map((emp) => (
-                <TableRow key={emp.id}>
-                  <TableCell>
+            </TableHeader>
+            <TableBody>
+              {filtered.map((emp) => (
+                <TableRow key={emp.id} className="hover:bg-background/80">
+                  <TableCell className="py-2">
                     <div className="flex items-center gap-2">
-                      <span className="font-medium">{emp.name}</span>
+                      <span className="font-semibold">{emp.name}</span>
                       {emp.isPodLead && (
-                        <Badge variant="secondary">Pod Lead</Badge>
+                        <Badge
+                          variant="outline"
+                          className="border-primary/30 bg-primary/10 text-foreground"
+                        >
+                          Pod Lead
+                        </Badge>
                       )}
                     </div>
                   </TableCell>
-                  <TableCell>{emp.podName}</TableCell>
-                  <TableCell>
+                  <TableCell className="py-2">{emp.podName}</TableCell>
+                  <TableCell className="py-2">
                     {emp.preferredOffDays.length === 0 ? (
                       <span className="text-sm text-muted-foreground">None</span>
                     ) : (
@@ -322,18 +355,25 @@ export function EmployeesClient({
                         .join(", ")
                     )}
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="py-2 text-right font-mono tabular-nums">
                     {emp.maxConsecutiveWorkDays}
                   </TableCell>
-                  <TableCell>
-                    <Badge variant={emp.active ? "default" : "outline"}>
+                  <TableCell className="py-2">
+                    <Badge
+                      variant="outline"
+                      className={
+                        emp.active
+                          ? "border-[#14532d]/20 bg-[#85fc83]/45 text-[#14532d]"
+                          : "border-border bg-muted text-muted-foreground"
+                      }
+                    >
                       {emp.active ? "Active" : "Inactive"}
                     </Badge>
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="py-2 text-right font-mono tabular-nums">
                     {emp.assignmentCount}
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="py-2 text-right">
                     <div className="flex justify-end gap-2">
                       <Button
                         variant="outline"
@@ -360,11 +400,11 @@ export function EmployeesClient({
                     </div>
                   </TableCell>
                 </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </div>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
 
       {/* Add / Edit Employee Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
