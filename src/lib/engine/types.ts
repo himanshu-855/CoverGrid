@@ -18,6 +18,13 @@ export type EntrySource = "AUTO" | "MANUAL";
 
 export type ConflictSeverity = "MANDATORY" | "PREFERENCE";
 
+export type ConflictCause =
+  | "SOLE_OWNER_OFF"
+  | "SOLE_OWNER_LEAVE"
+  | "PARTIAL_TEAM_OFF"
+  | "STRUCTURAL_UNDERSTAFFED"
+  | "OTHER";
+
 export type CoverageStatus =
   | "CLOSED"
   | "COVERED_SAFE"
@@ -99,6 +106,7 @@ export interface Conflict {
   employeeIds: string[];
   message: string;
   suggestion?: string;
+  cause?: ConflictCause;
 }
 
 export interface ProcessCoverage {
@@ -119,6 +127,35 @@ export interface EngineData {
   assignments: EngineAssignment[];
   leaves: EngineLeave[];
   holidays: EngineHolidays;
+  /** Optional list of process ID pairs [procA, procB] that cannot be worked simultaneously by one employee. */
+  incompatibleProcessPairs?: Array<[string, string]>;
+}
+
+export interface ValidateRosterOptions {
+  /** Optional subset of dates to evaluate (used internally by delta validation). */
+  dates?: string[];
+  /** Optional subset of employee IDs for employee-scoped checks. */
+  employeeIds?: Set<string>;
+}
+
+export interface ValidateDeltaResult {
+  added: Conflict[];
+  resolved: Conflict[];
+  unchanged: number;
+}
+
+export interface ProcessConflictGroup {
+  processId: string;
+  brandId?: string;
+  gapDates: string[];
+  cause?: ConflictCause;
+}
+
+export interface ConflictSummary {
+  bySeverity: Record<ConflictSeverity, number>;
+  byType: Record<string, number>;
+  byProcess: ProcessConflictGroup[];
+  crossBrandGaps: Conflict[];
 }
 
 export interface GenerateRosterOptions {

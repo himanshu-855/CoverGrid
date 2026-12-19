@@ -6,3 +6,6 @@ export { getFixedUnavailability } from "./get-fixed-unavailability";
 export { isEmployeeWorkingOnDay } from "./is-employee-working";
 export { computeCoverage } from "./compute-coverage";
 export { generateRoster } from "./generate-roster";
+export { validateRoster } from "./validate-roster";
+export { validateDelta } from "./validate-delta";
+export { summarizeConflicts } from "./summarize-conflicts";
