@@ -890,6 +890,9 @@ export async function addLeaveAndSuggestAction(
     const ctx = await loadRosterEngineContext(rosterRow.id);
     const emp = ctx.engineData.employees.find((e) => e.id === input.employeeId);
     if (!emp) return fail("Employee not found.");
+    if (!emp.active) {
+      return fail("Cannot add leave for an inactive employee.");
+    }
 
     const existingLeaves = await prisma.leave.findMany({
       where: {

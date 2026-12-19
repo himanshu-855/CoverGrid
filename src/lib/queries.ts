@@ -306,18 +306,61 @@ export async function loadRosterEngineContext(rosterId?: string) {
 }
 
 export async function getRosterPageData(month: string) {
-  const rosterRow = await prisma.roster.findUnique({
-    where: { month },
-    include: {
-      entries: true,
-      changeLogs: {
-        orderBy: { createdAt: "desc" },
-        take: 25,
+  const [
+    pods,
+    brands,
+    employees,
+    processes,
+    assignments,
+    leaves,
+    holidays,
+    rosterRow,
+  ] = await Promise.all([
+    prisma.pod.findMany({
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, leadId: true },
+    }),
+    prisma.brand.findMany({
+      where: { active: true },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, podId: true },
+    }),
+    prisma.employee.findMany({
+      orderBy: [{ pod: { name: "asc" } }, { name: "asc" }],
+    }),
+    prisma.process.findMany({
+      orderBy: [{ brand: { name: "asc" } }, { type: "asc" }],
+    }),
+    prisma.assignment.findMany(),
+    prisma.leave.findMany(),
+    prisma.holiday.findMany({ orderBy: { date: "asc" } }),
+    prisma.roster.findUnique({
+      where: { month },
+      include: {
+        entries: true,
+        temporaryCovers: true,
+        changeLogs: {
+          orderBy: { createdAt: "desc" },
+          take: 25,
+        },
       },
-    },
-  });
+    }),
+  ]);
 
-  const ctx = await loadRosterEngineContext(rosterRow?.id);
+  const engineData = toEngineData({
+    employees,
+    processes,
+    assignments,
+    leaves,
+    holidays,
+    temporaryCovers: rosterRow?.temporaryCovers ?? [],
+  });
+  const ctx = {
+    pods,
+    brands,
+    holidays,
+    engineData,
+  };
 
   const dates = getMonthDates(month);
   const roster: Roster = {};
@@ -353,16 +396,8 @@ export async function getRosterPageData(month: string) {
 
   let canUndo = false;
   if (rosterRow) {
-    const recentLogs = await prisma.changeLog.findMany({
-      where: {
-        rosterId: rosterRow.id,
-        action: { in: ["CELL_UPDATED", "SUGGESTION_APPLIED", "CELL_UNDONE"] },
-      },
-      orderBy: { createdAt: "desc" },
-      take: 20,
-    });
     const undoneIds = new Set<string>();
-    for (const log of recentLogs) {
+    for (const log of rosterRow.changeLogs) {
       const details = log.details as Record<string, unknown>;
       if (log.action === "CELL_UNDONE" && typeof details.undoneLogId === "string") {
         undoneIds.add(details.undoneLogId);

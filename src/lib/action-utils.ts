@@ -26,8 +26,6 @@ export function handleActionError(err: unknown, fallback: string): ActionResult<
       return fail("Record not found.");
     }
   }
-  if (err instanceof Error && err.message) {
-    return fail(err.message);
-  }
+  console.error(`[ActionError] ${fallback}:`, err);
   return fail(fallback);
 }

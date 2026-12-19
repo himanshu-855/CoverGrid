@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { fromDateStr } from "@/lib/dates";
-import { holidaySchema } from "@/lib/schemas";
+import { holidaySchema, idSchema } from "@/lib/schemas";
 import { fail, handleActionError, ok, type ActionResult } from "@/lib/action-utils";
 
 export async function createHolidayAction(input: {
@@ -77,6 +77,7 @@ export async function updateHolidayAction(
 }
 
 export async function deleteHolidayAction(id: string): Promise<ActionResult> {
+  if (!idSchema.safeParse(id).success) return fail("Invalid holiday ID");
   try {
     await prisma.holiday.delete({ where: { id } });
     revalidatePath("/app/holidays");

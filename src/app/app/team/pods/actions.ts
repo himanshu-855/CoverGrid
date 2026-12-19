@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { podSchema } from "@/lib/schemas";
+import { idSchema, podSchema } from "@/lib/schemas";
 import { fail, handleActionError, ok, type ActionResult } from "@/lib/action-utils";
 
 export async function createPodAction(input: {
@@ -32,6 +32,7 @@ export async function updatePodAction(
   id: string,
   input: { name: string; leadId: string | null }
 ): Promise<ActionResult> {
+  if (!idSchema.safeParse(id).success) return fail("Invalid pod ID");
   const parsed = podSchema.safeParse(input);
   if (!parsed.success) {
     return fail(parsed.error.issues[0]?.message ?? "Invalid pod input");
@@ -89,6 +90,7 @@ export async function updatePodAction(
 }
 
 export async function deletePodAction(id: string): Promise<ActionResult> {
+  if (!idSchema.safeParse(id).success) return fail("Invalid pod ID");
   try {
     const pod = await prisma.pod.findUnique({
       where: { id },

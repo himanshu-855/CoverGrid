@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { fromDateStr } from "@/lib/dates";
-import { leaveSchema, leaveStatusEnum } from "@/lib/schemas";
+import { idSchema, leaveSchema, leaveStatusEnum } from "@/lib/schemas";
 import { fail, handleActionError, ok, type ActionResult } from "@/lib/action-utils";
 
 export async function createLeaveAction(input: {
@@ -106,6 +106,7 @@ export async function updateLeaveStatusAction(
   id: string,
   status: "PENDING" | "APPROVED" | "REJECTED"
 ): Promise<ActionResult> {
+  if (!idSchema.safeParse(id).success) return fail("Invalid leave ID");
   const parsed = leaveStatusEnum.safeParse(status);
   if (!parsed.success) {
     return fail("Invalid leave status");
@@ -124,6 +125,7 @@ export async function updateLeaveStatusAction(
 }
 
 export async function deleteLeaveAction(id: string): Promise<ActionResult> {
+  if (!idSchema.safeParse(id).success) return fail("Invalid leave ID");
   try {
     await prisma.leave.delete({ where: { id } });
     revalidatePath("/app/leaves");

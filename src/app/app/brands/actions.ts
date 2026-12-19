@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { brandSchema, processSchema, type DayOverrideInput } from "@/lib/schemas";
+import { brandSchema, idSchema, processSchema, type DayOverrideInput } from "@/lib/schemas";
 import { fail, handleActionError, ok, type ActionResult } from "@/lib/action-utils";
 
 export async function createBrandAction(input: {
@@ -61,6 +61,7 @@ export async function updateBrandAction(
 }
 
 export async function deleteBrandAction(id: string): Promise<ActionResult> {
+  if (!idSchema.safeParse(id).success) return fail("Invalid brand ID");
   try {
     const brand = await prisma.brand.findUnique({
       where: { id },
@@ -191,6 +192,7 @@ export async function updateProcessAction(
 }
 
 export async function deleteProcessAction(id: string): Promise<ActionResult> {
+  if (!idSchema.safeParse(id).success) return fail("Invalid process ID");
   try {
     const proc = await prisma.process.findUnique({
       where: { id },

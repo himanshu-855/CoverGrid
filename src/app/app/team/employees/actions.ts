@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { employeeSchema } from "@/lib/schemas";
+import { employeeSchema, idSchema } from "@/lib/schemas";
 import { fail, handleActionError, ok, type ActionResult } from "@/lib/action-utils";
 
 export async function createEmployeeAction(input: {
@@ -108,6 +108,9 @@ export async function toggleEmployeeActiveAction(
   id: string,
   active: boolean
 ): Promise<ActionResult> {
+  if (!idSchema.safeParse(id).success || typeof active !== "boolean") {
+    return fail("Invalid employee status input");
+  }
   try {
     await prisma.employee.update({
       where: { id },
@@ -123,6 +126,7 @@ export async function toggleEmployeeActiveAction(
 }
 
 export async function deleteEmployeeAction(id: string): Promise<ActionResult> {
+  if (!idSchema.safeParse(id).success) return fail("Invalid employee ID");
   try {
     const emp = await prisma.employee.findUnique({
       where: { id },
