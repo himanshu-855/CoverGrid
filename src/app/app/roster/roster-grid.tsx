@@ -44,8 +44,10 @@ interface RosterRowProps {
   empCells: Record<string, RosterCell> | undefined;
   redCellKeys: Set<string>;
   amberCellKeys: Set<string>;
+  approvedLeaveKeySet: Set<string>;
   highlightedEmployeeIds: Set<string>;
   highlightedDate?: string;
+  onCellClick?: (emp: EngineEmployee, date: string, cell: RosterCell | null) => void;
 }
 
 const RosterRow = memo(function RosterRow({
@@ -56,8 +58,10 @@ const RosterRow = memo(function RosterRow({
   empCells,
   redCellKeys,
   amberCellKeys,
+  approvedLeaveKeySet,
   highlightedEmployeeIds,
   highlightedDate,
+  onCellClick,
 }: RosterRowProps) {
   const isRowHighlighted = highlightedEmployeeIds.has(emp.id);
 
@@ -85,8 +89,14 @@ const RosterRow = memo(function RosterRow({
         const isAmber = !isRed && amberCellKeys.has(key);
         const isTarget = isRowHighlighted && highlightedDate === date;
 
+        const isMissingLeaveRecord =
+          (status === "LEAVE" || status === "COMP_OFF") &&
+          !approvedLeaveKeySet.has(key);
+
         const tooltipParts = [emp.name, date, status ?? "MISSING"];
+        if (cell?.source === "MANUAL") tooltipParts.push("Manual");
         if (cell?.locked) tooltipParts.push("Locked");
+        if (isMissingLeaveRecord) tooltipParts.push("no leave record");
         if (isRed) tooltipParts.push("Mandatory conflict");
         else if (isAmber) tooltipParts.push("Tight coverage");
 
@@ -95,8 +105,10 @@ const RosterRow = memo(function RosterRow({
             key={date}
             data-cell-key={key}
             title={tooltipParts.join(" • ")}
+            onClick={() => onCellClick?.(emp, date, cell ?? null)}
             className={cn(
               "relative h-8 min-w-8 border-r border-b text-center text-xs font-medium select-none",
+              onCellClick && "cursor-pointer hover:brightness-95",
               status ? STATUS_CLASSES[status] : "bg-red-50 text-red-700",
               isRed && "ring-2 ring-inset ring-red-500",
               isAmber && "ring-2 ring-inset ring-amber-500",
@@ -126,7 +138,9 @@ export function RosterGrid({
   roster,
   redCellKeys,
   amberCellKeys,
+  approvedLeaveKeySet,
   highlight,
+  onCellClick,
 }: {
   employees: EngineEmployee[];
   podNameById: Map<string, string>;
@@ -136,7 +150,9 @@ export function RosterGrid({
   roster: Roster;
   redCellKeys: Set<string>;
   amberCellKeys: Set<string>;
+  approvedLeaveKeySet: Set<string>;
   highlight: HighlightTarget | null;
+  onCellClick?: (emp: EngineEmployee, date: string, cell: RosterCell | null) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -214,8 +230,10 @@ export function RosterGrid({
                 empCells={roster[emp.id]}
                 redCellKeys={redCellKeys}
                 amberCellKeys={amberCellKeys}
+                approvedLeaveKeySet={approvedLeaveKeySet}
                 highlightedEmployeeIds={highlightedEmployeeIds}
                 highlightedDate={highlightedDate}
+                onCellClick={onCellClick}
               />
             ))
           )}

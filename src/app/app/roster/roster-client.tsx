@@ -33,8 +33,17 @@ import type {
   EngineProcess,
   ProcessCoverage,
   Roster,
+  RosterCell,
 } from "@/lib/engine";
-import { generateRosterAction, publishRosterAction } from "./actions";
+import {
+  generateRosterAction,
+  publishRosterAction,
+  undoLastEditAction,
+} from "./actions";
+import {
+  CellEditDialog,
+  type EditingCellTarget,
+} from "./cell-edit-popover";
 import { ConflictsPanel } from "./conflicts-panel";
 import { RosterGrid, type HighlightTarget } from "./roster-grid";
 
@@ -71,6 +80,8 @@ export interface RosterPageProps {
   processes: EngineProcess[];
   assignments: EngineAssignment[];
   holidays: HolidayInfo[];
+  approvedLeaveKeys: string[];
+  canUndo: boolean;
   rosterRecord: RosterRecordInfo | null;
   roster: Roster;
   coverage: ProcessCoverage[];
@@ -87,6 +98,8 @@ export function RosterClient({
   processes,
   assignments,
   holidays,
+  approvedLeaveKeys,
+  canUndo,
   rosterRecord,
   roster,
   coverage,
@@ -108,8 +121,27 @@ export function RosterClient({
   const [showConflicts, setShowConflicts] = useState(true);
   const [highlight, setHighlight] = useState<HighlightTarget | null>(null);
   const [generating, setGenerating] = useState(false);
+  const [undoing, setUndoing] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [ackDialogOpen, setAckDialogOpen] = useState(false);
+  const [editingTarget, setEditingTarget] = useState<EditingCellTarget | null>(
+    null
+  );
+
+  const approvedLeaveKeySet = useMemo(
+    () => new Set(approvedLeaveKeys),
+    [approvedLeaveKeys]
+  );
+
+  const processLabelById = useMemo(() => {
+    const map = new Map<string, string>();
+    const bMap = new Map(brands.map((b) => [b.id, b.name]));
+    for (const p of processes) {
+      const bName = bMap.get(p.brandId) ?? "Unknown";
+      map.set(p.id, `${bName} ${p.type}${p.name ? ` (${p.name})` : ""}`);
+    }
+    return map;
+  }, [brands, processes]);
 
   const activeEmployees = useMemo(
     () => employees.filter((e) => e.active),
@@ -204,6 +236,32 @@ export function RosterClient({
       `Generated ${month} roster: ${res.data.workDays} work days, ${res.data.weeklyOffDays} weekly offs, ${res.data.gapsRemaining} gap(s) remaining.`
     );
     router.refresh();
+  }
+
+  async function handleUndo() {
+    setUndoing(true);
+    const res = await undoLastEditAction(month);
+    setUndoing(false);
+    if (!res.ok) {
+      toast.error(res.error);
+      return;
+    }
+    const deltaMsg = `+${res.data.added.length} / -${res.data.resolved.length} conflicts`;
+    toast.success(`Undid edit on ${res.data.date} (${deltaMsg}).`);
+    router.refresh();
+  }
+
+  function handleOpenCellEdit(
+    emp: EngineEmployee,
+    date: string,
+    cell: RosterCell | null
+  ) {
+    setEditingTarget({
+      employeeId: emp.id,
+      employeeName: emp.name,
+      date,
+      currentCell: cell,
+    });
   }
 
   async function handlePublish(acknowledge: boolean) {
@@ -321,10 +379,21 @@ export function RosterClient({
 
         <div className="flex flex-wrap items-center gap-2">
           <Button onClick={handleGenerate} disabled={generating}>
-            {generating ? "Generating..." : "Generate roster"}
+            {generating
+              ? "Generating..."
+              : rosterRecord
+                ? "Regenerate (keep locked)"
+                : "Generate roster"}
           </Button>
           {rosterRecord && (
             <>
+              <Button
+                variant="outline"
+                disabled={undoing || !canUndo}
+                onClick={handleUndo}
+              >
+                {undoing ? "Undoing..." : "Undo last edit"}
+              </Button>
               <Button
                 variant="outline"
                 onClick={() => setShowConflicts((v) => !v)}
@@ -435,7 +504,9 @@ export function RosterClient({
                   roster={roster}
                   redCellKeys={redCellKeys}
                   amberCellKeys={amberCellKeys}
+                  approvedLeaveKeySet={approvedLeaveKeySet}
                   highlight={highlight}
+                  onCellClick={handleOpenCellEdit}
                 />
               </TabsContent>
 
@@ -469,7 +540,9 @@ export function RosterClient({
                   roster={roster}
                   redCellKeys={redCellKeys}
                   amberCellKeys={amberCellKeys}
+                  approvedLeaveKeySet={approvedLeaveKeySet}
                   highlight={highlight}
+                  onCellClick={handleOpenCellEdit}
                 />
               </TabsContent>
 
@@ -635,6 +708,7 @@ export function RosterClient({
                       roster={roster}
                       redCellKeys={redCellKeys}
                       amberCellKeys={amberCellKeys}
+                      approvedLeaveKeySet={approvedLeaveKeySet}
                       highlight={highlight}
                     />
                   </div>
@@ -691,12 +765,34 @@ export function RosterClient({
                       const cell = roster[selectedEmployee.id]?.[d];
                       const holidayName = holidaysByDate.get(d);
                       const status = cell?.status;
+                      const key = `${selectedEmployee.id}:${d}`;
+                      const missingLeave =
+                        (status === "LEAVE" || status === "COMP_OFF") &&
+                        !approvedLeaveKeySet.has(key);
+                      const tip = [
+                        d,
+                        status ?? "MISSING",
+                        holidayName,
+                        cell?.locked ? "Locked" : undefined,
+                        missingLeave ? "no leave record" : undefined,
+                      ]
+                        .filter(Boolean)
+                        .join(" • ");
+
                       return (
-                        <div
+                        <button
                           key={d}
-                          title={holidayName ?? undefined}
+                          type="button"
+                          title={tip}
+                          onClick={() =>
+                            handleOpenCellEdit(
+                              selectedEmployee,
+                              d,
+                              cell ?? null
+                            )
+                          }
                           className={cn(
-                            "rounded border p-2",
+                            "rounded border p-2 text-left hover:brightness-95",
                             status === "WEEKLY_OFF" && "bg-zinc-100",
                             status === "LEAVE" && "bg-blue-50",
                             status === "COMP_OFF" && "bg-teal-50",
@@ -705,14 +801,17 @@ export function RosterClient({
                         >
                           <div className="flex justify-between font-mono text-[11px]">
                             <span>{d.slice(8)}</span>
-                            <span>{status ?? "?"}</span>
+                            <span>
+                              {status ?? "?"}
+                              {cell?.locked ? " 🔒" : ""}
+                            </span>
                           </div>
                           {holidayName && (
                             <div className="truncate text-[10px] text-purple-800">
                               {holidayName}
                             </div>
                           )}
-                        </div>
+                        </button>
                       );
                     })}
                   </div>
@@ -769,6 +868,22 @@ export function RosterClient({
           )}
         </div>
       )}
+
+      <CellEditDialog
+        month={month}
+        target={editingTarget}
+        isHoliday={
+          editingTarget ? holidaysByDate.has(editingTarget.date) : false
+        }
+        holidayName={
+          editingTarget
+            ? holidaysByDate.get(editingTarget.date)
+            : undefined
+        }
+        processLabelById={processLabelById}
+        onClose={() => setEditingTarget(null)}
+        onSaved={() => router.refresh()}
+      />
 
       {/* Publish with acknowledged conflicts dialog */}
       <Dialog open={ackDialogOpen} onOpenChange={setAckDialogOpen}>

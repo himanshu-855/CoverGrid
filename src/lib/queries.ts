@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { toDateStr } from "@/lib/dates";
 import { toEngineData } from "@/lib/engine-adapter";
+import { cellsMatch, type CellSnapshot } from "@/lib/roster-edit";
 import {
   computeCoverage,
   getMonthDates,
@@ -328,6 +329,37 @@ export async function getRosterPageData(month: string) {
     : [];
   const summary = summarizeConflicts(conflicts);
 
+  const approvedLeaveKeys = ctx.engineData.leaves.map(
+    (l) => `${l.employeeId}:${l.date}`
+  );
+
+  let canUndo = false;
+  if (rosterRow) {
+    const recentLogs = await prisma.changeLog.findMany({
+      where: {
+        rosterId: rosterRow.id,
+        action: { in: ["CELL_UPDATED", "CELL_UNDONE"] },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+    });
+    const undoneIds = new Set<string>();
+    for (const log of recentLogs) {
+      const details = log.details as Record<string, unknown>;
+      if (log.action === "CELL_UNDONE" && typeof details.undoneLogId === "string") {
+        undoneIds.add(details.undoneLogId);
+      } else if (log.action === "CELL_UPDATED" && !undoneIds.has(log.id)) {
+        const empId = details.employeeId as string | undefined;
+        const dt = details.date as string | undefined;
+        const afterSnap = details.after as CellSnapshot | undefined;
+        if (empId && dt && afterSnap) {
+          canUndo = cellsMatch(roster[empId]?.[dt], afterSnap);
+        }
+        break;
+      }
+    }
+  }
+
   return {
     month,
     dates,
@@ -340,6 +372,8 @@ export async function getRosterPageData(month: string) {
       date: toDateStr(h.date),
       name: h.name,
     })),
+    approvedLeaveKeys,
+    canUndo,
     rosterRecord: rosterRow
       ? {
           id: rosterRow.id,
