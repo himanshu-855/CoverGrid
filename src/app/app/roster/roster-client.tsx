@@ -7,7 +7,6 @@ import { toast } from "sonner";
 import { MonthPicker } from "@/components/month-picker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -504,14 +503,20 @@ export function RosterClient({
                 <DropdownMenuContent align="end" className="w-48">
                   <DropdownMenuItem
                     onClick={() => {
-                      window.location.href = `/api/roster/export?month=${encodeURIComponent(month)}&format=csv`;
+                      const a = document.createElement("a");
+                      a.href = `/api/roster/export?month=${encodeURIComponent(month)}&format=csv`;
+                      a.download = "";
+                      a.click();
                     }}
                   >
                     Export CSV (Grid only)
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     onClick={() => {
-                      window.location.href = `/api/roster/export?month=${encodeURIComponent(month)}&format=xlsx`;
+                      const a = document.createElement("a");
+                      a.href = `/api/roster/export?month=${encodeURIComponent(month)}&format=xlsx`;
+                      a.download = "";
+                      a.click();
                     }}
                   >
                     Export Excel (.xlsx)

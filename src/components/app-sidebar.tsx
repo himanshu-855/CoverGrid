@@ -15,6 +15,7 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
+import { Logo } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -142,9 +143,9 @@ export function AppSidebar() {
       <div className="border-b border-border px-4 py-5">
         <Link
           href="/app"
-          className="block rounded-[4px] text-xl font-extrabold tracking-[-0.03em] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-1"
+          className="inline-flex rounded-[4px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-1"
         >
-          CoverGrid
+          <Logo size={26} />
         </Link>
         <p className="mt-1 text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
           Every brand covered, every day.
@@ -164,9 +165,9 @@ export function MobileNavBar() {
       <div>
         <Link
           href="/app"
-          className="block rounded-[4px] text-lg font-extrabold tracking-[-0.03em] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-1"
+          className="inline-flex rounded-[4px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-1"
         >
-          CoverGrid
+          <Logo size={24} />
         </Link>
         <p className="text-[10px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
           Every brand covered, every day.
@@ -192,8 +193,8 @@ export function MobileNavBar() {
           className="w-72 border-r border-border bg-card p-0 shadow-none"
         >
           <SheetHeader className="border-b border-border px-4 py-4">
-            <SheetTitle className="text-left text-xl font-extrabold tracking-[-0.03em]">
-              CoverGrid
+            <SheetTitle className="text-left">
+              <Logo size={24} />
             </SheetTitle>
             <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
               Every brand covered, every day.

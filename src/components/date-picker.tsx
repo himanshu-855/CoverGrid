@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Calendar, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -32,6 +32,9 @@ interface DatePickerProps {
   "aria-label"?: string;
 }
 
+const emptySubscribe = () => () => {};
+const getEmptySnapshot = () => "";
+
 export function DatePicker({
   id,
   value,
@@ -43,7 +46,11 @@ export function DatePicker({
   "aria-label": ariaLabel = "Select date",
 }: DatePickerProps) {
   const [open, setOpen] = useState(false);
-  const [todayStr, setTodayStr] = useState<string>("");
+  const todayStr = useSyncExternalStore(
+    emptySubscribe,
+    getUtcTodayStr,
+    getEmptySnapshot
+  );
   const triggerRef = useRef<HTMLButtonElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
 
@@ -52,19 +59,16 @@ export function DatePicker({
     : "2026-12";
   const [viewMonth, setViewMonth] = useState<string>(initialViewMonth);
 
-  useEffect(() => {
-    setTodayStr(getUtcTodayStr());
-  }, []);
-
-  useEffect(() => {
-    if (open) {
+  function handleOpenChange(nextOpen: boolean) {
+    if (nextOpen) {
       if (isValidDateStr(value)) {
         setViewMonth(value.slice(0, 7));
       } else {
         setViewMonth(getUtcCurrentMonthStr());
       }
     }
-  }, [open, value]);
+    setOpen(nextOpen);
+  }
 
   const parsedView = parseMonthStr(viewMonth) ?? { year: 2026, month: 12 };
   const cells = useMemo(
@@ -110,7 +114,7 @@ export function DatePicker({
   }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger
         render={
           <Button

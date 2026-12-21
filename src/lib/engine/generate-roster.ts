@@ -12,7 +12,6 @@ import type {
   GenerateRosterOptions,
   GenerateRosterResult,
   Roster,
-  RosterCell,
   RosterCellStatus,
   RosterStats,
 } from "./types";

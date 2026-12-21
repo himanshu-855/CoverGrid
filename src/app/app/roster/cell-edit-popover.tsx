@@ -40,7 +40,26 @@ interface PreviewState {
   isWorkOnApprovedLeave: boolean;
 }
 
-export function CellEditDialog({
+export function CellEditDialog(props: {
+  month: string;
+  target: EditingCellTarget | null;
+  isHoliday: boolean;
+  holidayName?: string;
+  processLabelById: Map<string, string>;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  if (!props.target) return null;
+  return (
+    <CellEditDialogInner
+      key={`${props.target.employeeId}:${props.target.date}`}
+      {...props}
+      target={props.target}
+    />
+  );
+}
+
+function CellEditDialogInner({
   month,
   target,
   isHoliday,
@@ -50,33 +69,26 @@ export function CellEditDialog({
   onSaved,
 }: {
   month: string;
-  target: EditingCellTarget | null;
+  target: EditingCellTarget;
   isHoliday: boolean;
   holidayName?: string;
   processLabelById: Map<string, string>;
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [status, setStatus] = useState<RosterCellStatus>("WORK");
-  const [locked, setLocked] = useState(true);
+  const [status, setStatus] = useState<RosterCellStatus>(
+    target.currentCell?.status ?? "WORK"
+  );
+  const [locked, setLocked] = useState<boolean>(
+    target.currentCell?.locked ?? true
+  );
   const [preview, setPreview] = useState<PreviewState | null>(null);
-  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewLoading, setPreviewLoading] = useState(true);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (!target) return;
-    setStatus(target.currentCell?.status ?? "WORK");
-    setLocked(target.currentCell?.locked ?? true);
-    setPreview(null);
-    setPreviewError(null);
-  }, [target]);
-
-  useEffect(() => {
-    if (!target) return;
     let cancelled = false;
-    setPreviewLoading(true);
-    setPreviewError(null);
 
     previewCellAction(month, target.employeeId, target.date, status, locked).then(
       (res) => {
@@ -94,9 +106,7 @@ export function CellEditDialog({
     return () => {
       cancelled = true;
     };
-  }, [month, target, status, locked]);
-
-  if (!target) return null;
+  }, [month, target.employeeId, target.date, status, locked]);
 
   const expectedBefore: CellSnapshot | null = target.currentCell
     ? {
@@ -159,7 +169,12 @@ export function CellEditDialog({
             <Label>Status</Label>
             <Select
               value={status}
-              onValueChange={(v) => v && setStatus(v as RosterCellStatus)}
+              onValueChange={(v) => {
+                if (!v) return;
+                setPreviewLoading(true);
+                setPreviewError(null);
+                setStatus(v as RosterCellStatus);
+              }}
             >
               <SelectTrigger className="w-full">
                 <SelectValue>{status}</SelectValue>
@@ -180,7 +195,11 @@ export function CellEditDialog({
                 id="cell-lock-toggle"
                 type="checkbox"
                 checked={locked}
-                onChange={(e) => setLocked(e.target.checked)}
+                onChange={(e) => {
+                  setPreviewLoading(true);
+                  setPreviewError(null);
+                  setLocked(e.target.checked);
+                }}
                 className="h-4 w-4 rounded border"
               />
               <Label htmlFor="cell-lock-toggle">Lock cell</Label>

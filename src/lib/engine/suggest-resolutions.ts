@@ -461,8 +461,15 @@ export function suggestResolutions(
     });
   }
 
-  return candidates.slice(0, limit).map(({ subPriority: _sp, ...c }, idx) => ({
-    ...c,
+  return candidates.slice(0, limit).map((c, idx) => ({
+    id: c.id,
+    kind: c.kind,
+    title: c.title,
+    explanation: c.explanation,
+    changes: c.changes,
+    temporaryAssignment: c.temporaryAssignment,
+    impact: c.impact,
+    applicable: c.applicable,
     rank: idx + 1,
   }));
 }

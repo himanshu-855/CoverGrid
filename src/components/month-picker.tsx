@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { Calendar, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -29,6 +29,9 @@ interface MonthPickerProps {
   "aria-label"?: string;
 }
 
+const emptySubscribe = () => () => {};
+const getEmptySnapshot = () => "";
+
 export function MonthPicker({
   value,
   onChange,
@@ -40,7 +43,11 @@ export function MonthPicker({
   "aria-label": ariaLabel = "Select month",
 }: MonthPickerProps) {
   const [open, setOpen] = useState(false);
-  const [currentMonthStr, setCurrentMonthStr] = useState<string>("");
+  const currentMonthStr = useSyncExternalStore(
+    emptySubscribe,
+    getUtcCurrentMonthStr,
+    getEmptySnapshot
+  );
   const triggerRef = useRef<HTMLButtonElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
 
@@ -49,16 +56,13 @@ export function MonthPicker({
     parsedValue?.year ?? 2026
   );
 
-  useEffect(() => {
-    setCurrentMonthStr(getUtcCurrentMonthStr());
-  }, []);
-
-  useEffect(() => {
-    if (open) {
+  function handleOpenChange(nextOpen: boolean) {
+    if (nextOpen) {
       const parsed = parseMonthStr(value) ?? parseMonthStr(currentMonthStr);
       if (parsed) setViewYear(parsed.year);
     }
-  }, [open, value, currentMonthStr]);
+    setOpen(nextOpen);
+  }
 
   function closeAndFocusTrigger() {
     setOpen(false);
@@ -104,7 +108,7 @@ export function MonthPicker({
   const label = value ? formatMonthLabel(value) : placeholder;
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger
         render={
           <Button

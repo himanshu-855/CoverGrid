@@ -1,5 +1,6 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
+import { LenisProvider } from "@/components/lenis-provider";
 import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
 
@@ -9,16 +10,37 @@ const inter = Inter({
   display: "swap",
 });
 
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+
+export const viewport: Viewport = {
+  themeColor: "#fff0f4",
+};
+
 export const metadata: Metadata = {
-  title: "CoverGrid",
-  description: "Smart Roster Management System — Every brand covered, every day.",
+  metadataBase: new URL(siteUrl),
+  title: "CoverGrid: Every brand covered, every day",
+  description:
+    "Deterministic monthly roster scheduling, 11-check coverage validation, and ranked conflict resolution for D2C operations teams.",
+  openGraph: {
+    title: "CoverGrid: Every brand covered, every day",
+    description:
+      "Deterministic monthly roster scheduling, 11-check coverage validation, and ranked conflict resolution for D2C operations teams.",
+    type: "website",
+    siteName: "CoverGrid",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "CoverGrid: Every brand covered, every day",
+    description:
+      "Deterministic monthly roster scheduling, 11-check coverage validation, and ranked conflict resolution for D2C operations teams.",
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${inter.variable} antialiased`}>
       <body className="min-h-full flex flex-col font-sans bg-background text-foreground">
-        {children}
+        <LenisProvider>{children}</LenisProvider>
         <Toaster />
       </body>
     </html>

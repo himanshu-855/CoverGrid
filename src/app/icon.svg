@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <style>
+    .c { fill: #0f0003; }
+    @media (prefers-color-scheme: dark) {
+      .c { fill: #fff0f4; }
+    }
+  </style>
+  <rect class="c" x="2" y="2" width="8" height="8" rx="2"/>
+  <rect class="c" x="12" y="2" width="8" height="8" rx="2"/>
+  <rect class="c" x="22" y="2" width="8" height="8" rx="2"/>
+  <rect class="c" x="2" y="12" width="8" height="8" rx="2"/>
+  <rect fill="#fa0f42" x="12" y="12" width="8" height="8" rx="2"/>
+  <rect class="c" x="2" y="22" width="8" height="8" rx="2"/>
+  <rect class="c" x="12" y="22" width="8" height="8" rx="2"/>
+  <rect class="c" x="22" y="22" width="8" height="8" rx="2"/>
+</svg>

@@ -17,7 +17,7 @@
 - **Input Border (`--input`)**: `rgba(15, 0, 3, 0.42)` (3.02:1 on white)
 - **Muted Surface (`--muted`)**: `#f7e4ea`
 - **Muted Text (`--muted-foreground`)**: `rgba(15, 0, 3, 0.62)`
-- **Radius (`--radius`)**: `4px` (`--radius-sm: 2px`, `--radius-md: 4px`, `--radius-lg: 4px`, `--radius-xl: 6px`)
+- **Radius (`--radius`)**: `4px` (`--radius-sm: 2px`, `--radius-md: 4px`, `--radius-lg: 4px`, `--radius-xl: 6px`). *Exception:* the dark landing footer panel uses `border-radius: 28px` as the single deliberate exception to the `4px` radius rule.
 - **Shadows**: None (`shadow-none`); hierarchy relies on surface contrast and hard `1px` borders.
 
 ## Semantic Status Colours
