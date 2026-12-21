@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
+import { Analytics } from "@vercel/analytics/next";
 import { LenisProvider } from "@/components/lenis-provider";
 import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
@@ -42,6 +43,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col font-sans bg-background text-foreground">
         <LenisProvider>{children}</LenisProvider>
         <Toaster />
+        <Analytics />
       </body>
     </html>
   );
